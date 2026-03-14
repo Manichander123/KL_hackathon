@@ -64,10 +64,24 @@ export default function SignUp() {
   const strength = getStrengthIndicator();
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a] flex items-center justify-center p-4">
+    <div className="min-h-screen bg-[#0a0a0a] flex items-center justify-center p-4 relative overflow-hidden">
+      {/* Video Background */}
+      <video
+        autoPlay
+        loop
+        muted
+        playsInline
+        className="absolute inset-0 w-full h-full object-cover opacity-90 contrast-125 brightness-110"
+        aria-hidden="true"
+      >
+        <source src="/bg_video.mp4" type="video/mp4" />
+      </video>
+
       {/* Background effects */}
-      <div className="absolute inset-0 bg-gradient-to-br from-purple-900/10 via-transparent to-cyan-900/10 pointer-events-none" />
+      <div className="absolute inset-0 bg-gradient-to-b from-[#080b14]/40 via-[#080b14]/10 to-[#080b14] pointer-events-none" />
+      <div className="absolute inset-0 bg-gradient-to-r from-purple-900/10 via-transparent to-cyan-900/10 pointer-events-none" />
       <div className="absolute bottom-1/3 right-1/4 w-[400px] h-[400px] rounded-full bg-purple-600/5 blur-[100px] pointer-events-none" />
+
 
       <div className="relative w-full max-w-md bg-[#1f2937] p-8 rounded-2xl border border-gray-700/50 shadow-2xl shadow-black/50">
         <div className="mb-8 text-center">
