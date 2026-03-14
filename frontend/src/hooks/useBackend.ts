@@ -1,15 +1,42 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AgentLog } from "@/components/dashboard/AgentFeed";
-import { fetchLogs, fetchStatus, runSimulation, getStreamUrl } from "@/lib/api";
+import { fetchLogs, fetchStatus, runSimulation, getStreamUrl, getAlertsLiveUrl } from "@/lib/api";
+
+export interface LiveAlert {
+  id: string;
+  timestamp: string;
+  threshold_name: string;
+  current_value: number;
+  threshold_value: number;
+  severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+  ip_address: string;
+  description: string;
+  auto_blocked: boolean;
+}
+
+export interface LiveLogRow {
+  timestamp: string;
+  ip_address: string;
+  user: string;
+  status: string;
+  endpoint: string;
+  source_log?: string;
+  raw_line?: string;
+  country?: string;
+  city?: string;
+  id?: number;
+}
 
 export function useBackend() {
   const [status, setStatus] = useState<"running" | "idle">("idle");
   const [logs, setLogs] = useState<AgentLog[]>([]);
+  const [liveRows, setLiveRows] = useState<LiveLogRow[]>([]);
+  const [liveAlerts, setLiveAlerts] = useState<LiveAlert[]>([]);
   const [sseConnected, setSseConnected] = useState(false);
   const logIdCounter = useRef(0);
   const usingSSE = useRef(false);
 
-  // SSE connection
+  // SSE connection for logs
   useEffect(() => {
     let es: EventSource | null = null;
     let fallbackId: ReturnType<typeof setInterval> | null = null;
@@ -21,7 +48,6 @@ export function useBackend() {
         es.onopen = () => {
           setSseConnected(true);
           usingSSE.current = true;
-          // Stop polling fallback if running
           if (fallbackId) {
             clearInterval(fallbackId);
             fallbackId = null;
@@ -32,16 +58,17 @@ export function useBackend() {
           try {
             const parsed = JSON.parse(event.data);
             if (parsed.type === "log" && parsed.data) {
-              const row = parsed.data;
+              const row = parsed.data as LiveLogRow;
               const id = `sse-log-${logIdCounter.current++}`;
               const newLog: AgentLog = {
                 id,
                 agent: "SYSTEM",
                 message: `${row.timestamp} | ${row.ip_address} | ${row.user} | ${row.status} | ${row.endpoint}`,
                 timestamp: new Date(),
-                type: row.status?.includes("Failed") ? "warning" : "info",
+                type: row.status?.includes("Failed") || row.status?.includes("SQL") ? "warning" : "info",
               };
-              setLogs((prev) => [...prev, newLog]);
+              setLogs((prev) => [...prev.slice(-500), newLog]);
+              setLiveRows((prev) => [...prev.slice(-500), row]);
             }
           } catch {
             // ignore parse errors
@@ -53,7 +80,6 @@ export function useBackend() {
           usingSSE.current = false;
           es?.close();
           es = null;
-          // Fall back to polling
           startPolling();
         };
       } catch {
@@ -87,6 +113,41 @@ export function useBackend() {
     return () => {
       es?.close();
       if (fallbackId) clearInterval(fallbackId);
+    };
+  }, []);
+
+  // SSE connection for alerts
+  useEffect(() => {
+    let alertEs: EventSource | null = null;
+
+    function connectAlerts() {
+      try {
+        alertEs = new EventSource(getAlertsLiveUrl());
+
+        alertEs.addEventListener("alert", (event) => {
+          try {
+            const alert = JSON.parse((event as MessageEvent).data) as LiveAlert;
+            setLiveAlerts((prev) => [...prev.slice(-500), alert]);
+          } catch {
+            // ignore
+          }
+        });
+
+        alertEs.onerror = () => {
+          alertEs?.close();
+          alertEs = null;
+          // Retry after 5 seconds
+          setTimeout(connectAlerts, 5000);
+        };
+      } catch {
+        setTimeout(connectAlerts, 5000);
+      }
+    }
+
+    connectAlerts();
+
+    return () => {
+      alertEs?.close();
     };
   }, []);
 
@@ -131,5 +192,5 @@ export function useBackend() {
 
   const statusBadge = useMemo(() => status, [status]);
 
-  return { status: statusBadge, logs, start, sseConnected };
+  return { status: statusBadge, logs, liveRows, liveAlerts, start, sseConnected };
 }

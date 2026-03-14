@@ -9,6 +9,7 @@ import Dashboard from "@/pages/Dashboard";
 import Investigation from "@/pages/Investigation";
 import Report from "@/pages/Report";
 import About from "@/pages/About";
+import ThreatMonitor from "@/pages/ThreatMonitor";
 import NotFound from "@/pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -29,6 +30,7 @@ const App = () => (
             <Route path="/investigation" element={<Investigation />} />
             <Route path="/report" element={<Report />} />
             <Route path="/about" element={<About />} />
+            <Route path="/monitor" element={<ThreatMonitor />} />
           </Route>
 
           <Route path="*" element={<NotFound />} />

@@ -207,3 +207,20 @@
   transform: scale(1.02);
 }
 
+/* Threat Monitor animations */
+@keyframes slideIn {
+  from { opacity: 0; transform: translateX(-8px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.4; }
+}
+
+/* Dark scrollbar for Threat Monitor */
+.threat-monitor-scroll::-webkit-scrollbar { width: 6px; }
+.threat-monitor-scroll::-webkit-scrollbar-track { background: #0d1117; }
+.threat-monitor-scroll::-webkit-scrollbar-thumb { background: #30363d; border-radius: 3px; }
+.threat-monitor-scroll::-webkit-scrollbar-thumb:hover { background: #484f58; }
+

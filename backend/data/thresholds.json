@@ -1,0 +1,26 @@
+{
+  "failed_login_per_ip_per_minute": 5,
+  "sudo_escalation_per_hour": 3,
+  "new_ssh_key_per_day": 1,
+  "blocked_connections_per_ip_per_minute": 10,
+  "unique_ports_scanned_per_ip": 5,
+  "sqli_attempts_per_ip": 1,
+  "http_4xx_per_ip_per_minute": 20,
+  "http_5xx_per_minute": 10,
+  "rogue_device_count": 1,
+  "dns_anomaly_per_hour": 5,
+  "same_ip_requests_per_minute": 100,
+  "severity_map": {
+    "sqli_attempts_per_ip": "CRITICAL",
+    "rogue_device_count": "HIGH",
+    "failed_login_per_ip_per_minute": "HIGH",
+    "blocked_connections_per_ip_per_minute": "HIGH",
+    "unique_ports_scanned_per_ip": "HIGH",
+    "sudo_escalation_per_hour": "MEDIUM",
+    "http_4xx_per_ip_per_minute": "MEDIUM",
+    "http_5xx_per_minute": "MEDIUM",
+    "dns_anomaly_per_hour": "MEDIUM",
+    "new_ssh_key_per_day": "LOW",
+    "same_ip_requests_per_minute": "MEDIUM"
+  }
+}

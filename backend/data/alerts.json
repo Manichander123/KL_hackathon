@@ -1,0 +1,35 @@
+[
+  {
+    "id": "a1393730-52fb-4581-92da-69cc1ef3b633",
+    "timestamp": "2026-03-14T09:37:03.124455",
+    "threshold_name": "sqli_attempts_per_ip",
+    "current_value": 1.0,
+    "threshold_value": 1.0,
+    "severity": "CRITICAL",
+    "ip_address": "203.0.113.8",
+    "description": "SQL injection attempt from 203.0.113.8",
+    "auto_blocked": false
+  },
+  {
+    "id": "88451b7e-d993-46e8-a3a1-1d35d0fc1ec1",
+    "timestamp": "2026-03-14T09:37:05.557854",
+    "threshold_name": "sqli_attempts_per_ip",
+    "current_value": 1.0,
+    "threshold_value": 1.0,
+    "severity": "CRITICAL",
+    "ip_address": "192.168.1.55",
+    "description": "SQL injection attempt from 192.168.1.55",
+    "auto_blocked": false
+  },
+  {
+    "id": "04d51f0a-07cc-42cd-8781-10774fc26829",
+    "timestamp": "2026-03-14T09:38:28.536492",
+    "threshold_name": "sqli_attempts_per_ip",
+    "current_value": 2.0,
+    "threshold_value": 1.0,
+    "severity": "CRITICAL",
+    "ip_address": "192.168.1.55",
+    "description": "SQL injection attempt from 192.168.1.55",
+    "auto_blocked": false
+  }
+]

@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Home,
+  Radio,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useState } from "react";
@@ -15,6 +16,7 @@ import { useState } from "react";
 const navItems = [
   { to: "/", icon: Home, label: "Home" },
   { to: "/dashboard", icon: LayoutDashboard, label: "Dashboard" },
+  { to: "/monitor", icon: Radio, label: "Live Monitor" },
   { to: "/investigation", icon: Search, label: "Investigation" },
   { to: "/report", icon: FileText, label: "Reports" },
   { to: "/about", icon: Info, label: "Architecture" },

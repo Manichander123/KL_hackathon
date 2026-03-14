@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
 from sse_starlette.sse import EventSourceResponse
 import re
-from typing import Dict, Any
+from typing import Dict, Any, List
 
 # Ensure the src directory is on the path to import the package
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -19,13 +19,25 @@ if SRC_DIR not in sys.path:
 
 from cyberguard.main import run as run_crew  # noqa: E402
 from cyberguard.crew import ACTIVE_LLM_BACKEND, ACTIVE_LLM_MODEL  # noqa: E402
-from tail_watcher import start_watcher, subscribe, unsubscribe  # noqa: E402
+from log_watcher import (  # noqa: E402
+    start_watcher, subscribe, unsubscribe,
+    subscribe_alerts, unsubscribe_alerts,
+    replay_buffer, set_on_new_row, broadcast_alert,
+)
+from tail_watcher import start_watcher as _legacy_start_watcher  # noqa: E402  # keep import for compat
 from anomaly_detector import AnomalyDetector  # noqa: E402
 from auto_responder import execute_response, get_audit_log  # noqa: E402
+from redis_pipeline import publisher as redis_publisher  # noqa: E402
+from threshold_engine import ThresholdEngine, ThresholdConfig, Alert  # noqa: E402
+from alert_mailer import alert_mailer  # noqa: E402
+from port_scanner import port_scanner  # noqa: E402
 import pandas as pd  # noqa: E402
 
 # Shared anomaly detector instance
 anomaly_detector = AnomalyDetector()
+
+# Threshold engine instance
+threshold_engine = ThresholdEngine()
 
 # Anomaly summary string injected into SENTRY agent context
 anomaly_context: Optional[str] = None
@@ -34,16 +46,51 @@ anomaly_context: Optional[str] = None
 AUTO_RESPOND_DRY_RUN = os.environ.get("AUTO_RESPOND_DRY_RUN", "true").strip().lower() != "false"
 
 
+def _threshold_callback(row: dict):
+    """Called by log_watcher for every new row — evaluate thresholds and email."""
+    alert = threshold_engine.evaluate(row, replay_buffer)
+    if alert is not None:
+        alert_dict = alert.model_dump()
+        broadcast_alert(alert_dict)
+        # Fire-and-forget email (runs in thread pool)
+        import asyncio
+        try:
+            loop = asyncio.get_event_loop()
+            if loop.is_running():
+                asyncio.run_coroutine_threadsafe(alert_mailer.send_alert(alert_dict), loop)
+        except Exception:
+            pass
+
+
+async def _periodic_port_scan():
+    """Run port scan every 30 minutes."""
+    while True:
+        await asyncio.sleep(1800)  # 30 min
+        try:
+            await port_scanner.scan()
+            logger.info("Periodic port scan complete")
+        except Exception as e:
+            logger.debug("Periodic scan error: %s", e)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Connect to Redis (graceful — works without it)
+    await redis_publisher.connect()
+    # Wire threshold engine into log watcher pipeline
+    set_on_new_row(_threshold_callback)
     # Start the live log ingestor as a background task
     watcher_task = asyncio.create_task(start_watcher())
+    scan_task = asyncio.create_task(_periodic_port_scan())
     yield
+    scan_task.cancel()
     watcher_task.cancel()
-    try:
-        await watcher_task
-    except asyncio.CancelledError:
-        pass
+    for t in (watcher_task, scan_task):
+        try:
+            await t
+        except asyncio.CancelledError:
+            pass
+    await redis_publisher.close()
 
 
 app = FastAPI(title="Cyberguard API", version="1.0.0", lifespan=lifespan)
@@ -296,22 +343,46 @@ def get_report_structured(path: Optional[str] = None):
 async def stream_logs():
     """Server-Sent Events endpoint streaming new log rows in real time."""
     q = subscribe()
+    event_id = 0
 
     async def event_generator():
+        nonlocal event_id
         try:
             while True:
                 try:
                     row = await asyncio.wait_for(q.get(), timeout=30.0)
-                    yield json.dumps({"type": "log", "data": row})
+                    event_id += 1
+                    yield {
+                        "event": "message",
+                        "id": str(row.get("id", event_id)),
+                        "retry": 3000,
+                        "data": json.dumps({"type": "log", "data": row, "id": row.get("id", event_id)}),
+                    }
                 except asyncio.TimeoutError:
-                    # Send keep-alive comment to prevent connection timeout
-                    yield ": keepalive"
+                    yield {"comment": "keepalive"}
         except asyncio.CancelledError:
             pass
         finally:
             unsubscribe(q)
 
     return EventSourceResponse(event_generator())
+
+
+@app.get("/stream/replay")
+async def stream_replay(limit: int = 100):
+    """Return last N events from the replay buffer as an SSE burst for reconnection catch-up."""
+    limit = min(limit, 10000)
+    items = list(replay_buffer)[-limit:]
+
+    async def replay_generator():
+        for row in items:
+            yield {
+                "event": "message",
+                "id": str(row.get("id", 0)),
+                "data": json.dumps({"type": "log", "data": row, "id": row.get("id", 0)}),
+            }
+
+    return EventSourceResponse(replay_generator())
 
 
 # ---------------------------------------------------------------------------
@@ -342,3 +413,104 @@ def trigger_auto_respond(body: AutoRespondRequest):
 def get_response_audit():
     """Return the full auto-response audit log."""
     return get_audit_log()
+
+
+# ---------------------------------------------------------------------------
+# Threshold Engine & Alerts endpoints
+# ---------------------------------------------------------------------------
+
+
+@app.get("/thresholds")
+def get_thresholds():
+    """Return current threshold configuration."""
+    return threshold_engine.get_thresholds().model_dump()
+
+
+@app.put("/thresholds")
+def update_thresholds(config: ThresholdConfig):
+    """Update and hot-reload threshold configuration."""
+    threshold_engine.update_thresholds(config)
+    return {"status": "updated", "thresholds": config.model_dump()}
+
+
+@app.get("/alerts")
+def get_alerts(limit: int = 500):
+    """Return last N alerts."""
+    return threshold_engine.get_alerts(limit=limit)
+
+
+@app.get("/alerts/live")
+async def alerts_live():
+    """Server-Sent Events stream of new alerts as they fire."""
+    q = subscribe_alerts()
+
+    async def alert_generator():
+        try:
+            while True:
+                try:
+                    alert_dict = await asyncio.wait_for(q.get(), timeout=30.0)
+                    yield {
+                        "event": "alert",
+                        "id": alert_dict.get("id", ""),
+                        "retry": 3000,
+                        "data": json.dumps(alert_dict, default=str),
+                    }
+                except asyncio.TimeoutError:
+                    yield {"comment": "keepalive"}
+        except asyncio.CancelledError:
+            pass
+        finally:
+            unsubscribe_alerts(q)
+
+    return EventSourceResponse(alert_generator())
+
+
+# ---------------------------------------------------------------------------
+# SMTP Email Alerting endpoints
+# ---------------------------------------------------------------------------
+
+
+@app.get("/smtp-status")
+def smtp_status():
+    """Return SMTP configuration status."""
+    return alert_mailer.status()
+
+
+@app.post("/test-email")
+async def test_email():
+    """Send a test alert email."""
+    result = await alert_mailer.test_connection()
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Port Scanner endpoints
+# ---------------------------------------------------------------------------
+
+
+class ScanPortsRequest(BaseModel):
+    target: str = "localhost"
+    ports: str = "22,80,443,3306,5432,6379,8080,27017"
+
+
+@app.post("/scan-ports")
+async def scan_ports(body: ScanPortsRequest = ScanPortsRequest()):
+    """Trigger an immediate nmap port scan."""
+    return await port_scanner.scan(target=body.target, ports=body.ports)
+
+
+@app.get("/port-scan-history")
+def port_scan_history(limit: int = 10):
+    """Return last N port scan results."""
+    return port_scanner.get_history(limit=limit)
+
+
+class AllowedPortsRequest(BaseModel):
+    ports: List[int]
+
+
+@app.put("/allowed-ports")
+def update_allowed_ports(body: AllowedPortsRequest):
+    """Update the allowed ports allowlist."""
+    port_scanner.update_allowed(body.ports)
+    return {"status": "updated", "allowed_ports": port_scanner.get_allowed()}

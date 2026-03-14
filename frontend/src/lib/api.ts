@@ -102,3 +102,57 @@ export async function postAutoRespond(dryRun: boolean): Promise<{ actions: unkno
 export function getStreamUrl(): string {
   return `${BASE_URL}/stream`;
 }
+
+export function getAlertsLiveUrl(): string {
+  return `${BASE_URL}/alerts/live`;
+}
+
+// --- Phase 2 API functions ---
+
+export async function getThresholds(): Promise<Record<string, unknown>> {
+  const res = await fetch(`${BASE_URL}/thresholds`, { method: "GET" }).then(handleResponse);
+  return res.json();
+}
+
+export async function updateThresholds(config: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const res = await fetch(`${BASE_URL}/thresholds`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(config),
+  }).then(handleResponse);
+  return res.json();
+}
+
+export async function getAlerts(limit: number = 500): Promise<unknown[]> {
+  const res = await fetch(`${BASE_URL}/alerts?limit=${limit}`, { method: "GET" }).then(handleResponse);
+  return res.json();
+}
+
+export async function getSmtpStatus(): Promise<{ enabled: boolean; configured: boolean; last_sent: string | null }> {
+  const res = await fetch(`${BASE_URL}/smtp-status`, { method: "GET" }).then(handleResponse);
+  return res.json();
+}
+
+export async function postTestEmail(): Promise<{ success: boolean; error: string }> {
+  const res = await fetch(`${BASE_URL}/test-email`, { method: "POST" }).then(handleResponse);
+  return res.json();
+}
+
+export async function getScanHistory(limit: number = 10): Promise<unknown[]> {
+  const res = await fetch(`${BASE_URL}/port-scan-history?limit=${limit}`, { method: "GET" }).then(handleResponse);
+  return res.json();
+}
+
+export async function postScanPorts(): Promise<Record<string, unknown>> {
+  const res = await fetch(`${BASE_URL}/scan-ports`, { method: "POST" }).then(handleResponse);
+  return res.json();
+}
+
+export async function updateAllowedPorts(ports: number[]): Promise<Record<string, unknown>> {
+  const res = await fetch(`${BASE_URL}/allowed-ports`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ports }),
+  }).then(handleResponse);
+  return res.json();
+}
