@@ -7445,5 +7445,49 @@
     "ip_address": "192.168.1.55",
     "description": "13 failed logins from 192.168.1.55 in last minute",
     "auto_blocked": false
+  },
+  {
+    "id": "237da84d-966b-4ec4-91ee-29168685b028",
+    "timestamp": "2026-03-14T18:01:57.949326",
+    "threshold_name": "sqli_attempts_per_ip",
+    "current_value": 10.0,
+    "threshold_value": 1.0,
+    "severity": "CRITICAL",
+    "ip_address": "45.33.22.11",
+    "description": "SQL injection attempt from 45.33.22.11",
+    "auto_blocked": false
+  },
+  {
+    "id": "33ac5cc1-5c90-4111-acc3-0a7e8af319ea",
+    "timestamp": "2026-03-14T18:02:15.107592",
+    "threshold_name": "sqli_attempts_per_ip",
+    "current_value": 7.0,
+    "threshold_value": 1.0,
+    "severity": "CRITICAL",
+    "ip_address": "192.168.1.55",
+    "description": "SQL injection attempt from 192.168.1.55",
+    "auto_blocked": false
+  },
+  {
+    "id": "635a38c4-026b-4f99-a9ad-7ae9ac283d6a",
+    "timestamp": "2026-03-14T18:02:29.258488",
+    "threshold_name": "sudo_escalation_per_hour",
+    "current_value": 8.0,
+    "threshold_value": 3.0,
+    "severity": "MEDIUM",
+    "ip_address": "192.168.1.55",
+    "description": "8 sudo escalations from 192.168.1.55 in last hour",
+    "auto_blocked": false
+  },
+  {
+    "id": "f90e283a-da3d-4f11-8dea-07b6e8d90e46",
+    "timestamp": "2026-03-14T18:02:30.852076",
+    "threshold_name": "failed_login_per_ip_per_minute",
+    "current_value": 17.0,
+    "threshold_value": 5.0,
+    "severity": "HIGH",
+    "ip_address": "203.0.113.8",
+    "description": "17 failed logins from 203.0.113.8 in last minute",
+    "auto_blocked": false
   }
 ]
