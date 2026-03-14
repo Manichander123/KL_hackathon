@@ -29,7 +29,9 @@ const AppRoutes = () => {
     <Routes>
       {/* Public routes */}
       <Route path="/" element={<RootRedirect />} />
+      <Route path="/home" element={<Home />} />
       <Route path="/signin" element={<SignIn />} />
+
       <Route path="/signup" element={<SignUp />} />
 
       {/* Protected App shell routes — with sidebar + topbar */}

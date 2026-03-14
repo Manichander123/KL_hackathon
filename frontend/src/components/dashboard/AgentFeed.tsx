@@ -34,9 +34,13 @@ export function AgentFeed({ logs }: AgentFeedProps) {
 
   useEffect(() => {
     if (feedRef.current) {
-      feedRef.current.scrollTop = feedRef.current.scrollHeight;
+      feedRef.current.scrollTo({
+        top: feedRef.current.scrollHeight,
+        behavior: "smooth",
+      });
     }
   }, [logs]);
+
 
   return (
     <div className="bg-card border border-border rounded-lg overflow-hidden h-full flex flex-col">
@@ -98,10 +102,11 @@ export function AgentFeed({ logs }: AgentFeedProps) {
                 >
                   [{log.agent}]
                 </span>
-                <span className="text-foreground/90">{log.message}</span>
+                <span className="text-foreground/90 break-all">{log.message}</span>
               </div>
             ))}
             <div className="flex items-center gap-1 text-primary pt-2">
+
               <span className="animate-pulse">▌</span>
             </div>
           </div>

@@ -121,10 +121,14 @@
     box-shadow: 0 0 12px hsl(var(--safe) / 0.4);
   }
 
-  /* Terminal scrollbar */
+  .terminal-scroll {
+    scroll-behavior: smooth;
+  }
+
   .terminal-scroll::-webkit-scrollbar {
     width: 6px;
   }
+
 
   .terminal-scroll::-webkit-scrollbar-track {
     background: hsl(var(--muted));

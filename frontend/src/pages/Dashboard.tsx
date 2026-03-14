@@ -60,19 +60,23 @@ function mapStructuredToIncident(s: StructuredReport | null): Incident | null {
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { status, logs, start, sseConnected } = useBackend();
+  const { status, logs, start, reset, sseConnected } = useBackend();
   const [structured, setStructured] = useState<StructuredReport | null>(null);
   const [llmStatus, setLlmStatus] = useState<LlmStatus | null>(null);
   const [anomalyReport, setAnomalyReport] = useState<AnomalyReport | null>(null);
 
   useEffect(() => {
-    if (status !== "idle") return;
+    if (status !== "idle") {
+      if (status === "running") setStructured(null);
+      return;
+    }
     let mounted = true;
     fetchStructuredReport()
       .then((data) => {
-        if (mounted) setStructured(data);
+        if (mounted) setStructured(data && Object.keys(data).length > 0 ? data : null);
       })
       .catch(() => {});
+
     const id = setInterval(() => {
       if (status !== "idle") return;
       fetchStructuredReport()
@@ -221,15 +225,21 @@ export default function Dashboard() {
               start();
             }}
             onStartInvestigation={() => start()}
-            onReset={() => {}}
+            onReset={() => {
+              reset();
+              setStructured(null);
+              setAnomalyReport(null);
+            }}
             isInvestigating={isInvestigating}
           />
         </div>
 
+
         {/* Live Agent Feed */}
-        <div className="lg:col-span-5 min-h-[400px]">
+        <div className="lg:col-span-5 h-[580px]">
           <AgentFeed logs={logs} />
         </div>
+
 
         {/* Incident Summary + Incident Dashboard */}
         <div className="lg:col-span-4 space-y-4">

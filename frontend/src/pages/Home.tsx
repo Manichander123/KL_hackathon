@@ -27,6 +27,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useBackend } from "@/hooks/useBackend";
+import { useAuth } from "@/context/AuthContext";
+import { LogOut, LayoutDashboard } from "lucide-react";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 interface Agent {
@@ -251,6 +253,7 @@ export default function Home() {
     const videoRef = useRef<HTMLVideoElement>(null);
 
     const headline = useTypewriter("Cyberguard", 100);
+    const { isAuthenticated, logout } = useAuth();
 
     // Intersection observer for stats counter
     useEffect(() => {
@@ -280,18 +283,40 @@ export default function Home() {
 
                 {/* ── Auth Buttons ── */}
                 <div className="absolute top-6 right-8 z-50 flex items-center gap-3">
-                    <button
-                        onClick={() => navigate("/signin")}
-                        className="px-5 py-2 rounded-lg border border-cyan-500 text-white text-sm transition-all duration-200 hover:bg-cyan-500 hover:text-[#0d0d1a]"
-                    >
-                        Sign In
-                    </button>
-                    <button
-                        onClick={() => navigate("/signup")}
-                        className="px-5 py-2 rounded-lg bg-cyan-500 text-[#0d0d1a] font-semibold text-sm transition-all duration-200 hover:bg-cyan-400"
-                    >
-                        Sign Up
-                    </button>
+                    {!isAuthenticated ? (
+                        <>
+                            <button
+                                onClick={() => navigate("/signin")}
+                                className="px-5 py-2 rounded-lg border border-cyan-500 text-white text-sm transition-all duration-200 hover:bg-cyan-500 hover:text-[#0d0d1a]"
+                            >
+                                Sign In
+                            </button>
+                            <button
+                                onClick={() => navigate("/signup")}
+                                className="px-5 py-2 rounded-lg bg-cyan-500 text-[#0d0d1a] font-semibold text-sm transition-all duration-200 hover:bg-cyan-400"
+                            >
+                                Sign Up
+                            </button>
+                        </>
+                    ) : (
+                        <>
+                            <button
+                                onClick={() => navigate("/dashboard")}
+                                className="px-5 py-2 rounded-lg bg-cyan-500 text-[#0d0d1a] font-semibold text-sm transition-all duration-200 hover:bg-cyan-400 flex items-center gap-2"
+                            >
+                                <LayoutDashboard className="w-4 h-4" />
+                                Go to Dashboard
+                            </button>
+                            <button
+                                onClick={logout}
+                                className="px-5 py-2 rounded-lg border border-cyan-500 text-white text-sm transition-all duration-200 hover:bg-cyan-500 hover:text-[#0d0d1a] flex items-center gap-2"
+                            >
+                                <LogOut className="w-4 h-4" />
+                                Logout
+                            </button>
+
+                        </>
+                    )}
                 </div>
 
                 {/* Video Background */}
@@ -301,19 +326,19 @@ export default function Home() {
                     loop
                     muted
                     playsInline
-                    preload="none"
-                    className="absolute inset-0 w-full h-full object-cover opacity-20"
+                    className="absolute inset-0 w-full h-full object-cover opacity-90 contrast-125 brightness-110"
                     aria-hidden="true"
                 >
                     <source
-                        src="https://assets.mixkit.co/videos/preview/mixkit-abstract-cyber-security-video-animation-39979-large.mp4"
+                        src="/bg_video.mp4"
                         type="video/mp4"
                     />
                 </video>
 
-                {/* Multi-layer gradient overlay */}
-                <div className="absolute inset-0 bg-gradient-to-b from-[#080b14]/60 via-[#080b14]/30 to-[#080b14] pointer-events-none" />
-                <div className="absolute inset-0 bg-gradient-to-r from-blue-900/20 via-transparent to-purple-900/20 pointer-events-none" />
+                {/* Multi-layer gradient overlay — lightened to show video more clearly */}
+                <div className="absolute inset-0 bg-gradient-to-b from-[#080b14]/40 via-[#080b14]/10 to-[#080b14] pointer-events-none" />
+                <div className="absolute inset-0 bg-gradient-to-r from-blue-900/10 via-transparent to-purple-900/10 pointer-events-none" />
+
 
                 {/* Animated grid lines */}
                 <div
@@ -394,7 +419,7 @@ export default function Home() {
                 {/* ── CTAs ── */}
                 <div className="relative z-10 flex flex-col sm:flex-row gap-4 items-center px-6">
                     <button
-                        onClick={() => navigate("/dashboard")}
+                        onClick={() => navigate(isAuthenticated ? "/dashboard" : "/signin")}
                         className="group flex items-center gap-2 px-8 py-4 rounded-xl font-semibold text-base text-black transition-all duration-300 hover:scale-105 hover:shadow-[0_0_40px_rgba(34,211,238,0.4)]"
                         style={{ background: "linear-gradient(135deg, #22d3ee, #818cf8)" }}
                     >
@@ -745,7 +770,8 @@ export default function Home() {
 
                     <div className="flex flex-col sm:flex-row gap-4 justify-center">
                         <button
-                            onClick={() => navigate("/dashboard")}
+                            onClick={() => navigate(isAuthenticated ? "/dashboard" : "/signin")}
+
                             className="group flex items-center justify-center gap-2 px-10 py-4 rounded-xl font-bold text-base text-black transition-all duration-300 hover:scale-105 hover:shadow-[0_0_50px_rgba(34,211,238,0.35)]"
                             style={{ background: "linear-gradient(135deg, #22d3ee, #818cf8)" }}
                         >

@@ -34,8 +34,9 @@ from cyberguard.crew import ACTIVE_LLM_BACKEND, ACTIVE_LLM_MODEL  # noqa: E402
 from log_watcher import (  # noqa: E402
     start_watcher, subscribe, unsubscribe,
     subscribe_alerts, unsubscribe_alerts,
-    replay_buffer, set_on_new_row, broadcast_alert,
+    replay_buffer, set_on_new_row, broadcast_alert, set_session_active as set_log_session_active,
 )
+
 from tail_watcher import start_watcher as _legacy_start_watcher  # noqa: E402  # keep import for compat
 from anomaly_detector import AnomalyDetector  # noqa: E402
 from auto_responder import execute_response, get_audit_log  # noqa: E402
@@ -59,6 +60,12 @@ AUTO_RESPOND_DRY_RUN = os.environ.get("AUTO_RESPOND_DRY_RUN", "true").strip().lo
 
 # Incident counter (loaded from DB on startup)
 _incident_counter: int = 0
+
+# Session state tracking
+_session_active: bool = False
+_current_incident_md: Optional[str] = None
+_current_structured_report: Optional[Dict[str, Any]] = None
+_current_logs_content: Optional[str] = None
 
 
 def _threshold_callback(row: dict):
@@ -115,6 +122,22 @@ async def lifespan(app: FastAPI):
     # Connect to MongoDB (graceful — works without it)
     await connect_to_mongodb()
     await _init_incident_counter()
+
+    # Cleanup legacy session files on startup to ensure a clean slate
+    for filename in ["incident_report.md", "data/simulation_logs.csv"]:
+        path = os.path.join(CURRENT_DIR, filename)
+        if os.path.exists(path):
+            try:
+                os.remove(path)
+                print(f"Cleaned up legacy file: {filename}")
+            except Exception as e:
+                print(f"Failed to cleanup {filename}: {e}")
+    
+    # Initialize log_watcher session state
+    set_log_session_active(False)
+    print(f"Server started — _session_active = {_session_active}")
+    csv_check_path = os.path.join(CURRENT_DIR, "data", "simulation_logs.csv")
+    print(f"simulation_logs.csv exists: {os.path.exists(csv_check_path)}")
     # Connect to Redis (graceful — works without it)
     await redis_publisher.connect()
     # Wire threshold engine into log watcher pipeline
@@ -175,21 +198,33 @@ def _serialize_doc(doc: dict) -> dict:
     return d
 
 
+@app.get("/session-status")
+def get_session_status():
+    global _session_active
+    return {"session_active": _session_active}
+
+
 # ──────────────────────────────────────────────────────────────────────────────
 # Simulation & Report Logic
 # ──────────────────────────────────────────────────────────────────────────────
 
-def _run_simulation_task():
-    global _status, anomaly_context
+async def _run_simulation_task():
+    global _status, anomaly_context, _session_active, _current_incident_md, _current_structured_report
     try:
         _status = "running"
+        _session_active = True
+        set_log_session_active(True)
+        _current_incident_md = None
+        _current_structured_report = None
+        print("Starting CrewAI pipeline...")
 
         # Run anomaly detection on current logs before passing to crew
         csv_path = os.path.join(CURRENT_DIR, "data", "simulation_logs.csv")
         if os.path.exists(csv_path):
             try:
+                import anyio
                 df = pd.read_csv(csv_path)
-                df = anomaly_detector.score_dataframe(df)
+                df = await anyio.to_thread.run_sync(anomaly_detector.score_dataframe, df)
                 summary = anomaly_detector.get_summary()
                 if summary["anomalous_ips"]:
                     anomaly_context = (
@@ -204,7 +239,10 @@ def _run_simulation_task():
                 pass
 
         # Call existing business logic (do not modify)
-        run_crew()
+        import anyio
+        await anyio.to_thread.run_sync(run_crew)
+        
+        print("CrewAI pipeline completed")
 
         # After crew completes, run auto-response engine
         report_path = os.path.join(CURRENT_DIR, "incident_report.md")
@@ -213,20 +251,17 @@ def _run_simulation_task():
                 with open(report_path, "r", encoding="utf-8") as f:
                     md = f.read()
                 structured = _parse_report_md(md)
-                execute_response(structured, dry_run=AUTO_RESPOND_DRY_RUN)
+                await anyio.to_thread.run_sync(lambda: execute_response(structured, dry_run=AUTO_RESPOND_DRY_RUN))
 
                 # --- Save to MongoDB ---
-                import asyncio as _aio
-                try:
-                    loop = _aio.get_event_loop()
-                    if loop.is_running():
-                        _aio.run_coroutine_threadsafe(
-                            _save_incident_and_report(md, structured), loop
-                        )
-                except Exception:
-                    pass
-            except Exception:
-                pass
+                print("Attempting to save incident to MongoDB...")
+                await _save_incident_and_report(md, structured)
+                
+                # Update current session data
+                _current_incident_md = md
+                _current_structured_report = structured
+            except Exception as e:
+                print("Error saving to MongoDB:", str(e))
     finally:
         _status = "idle"
 
@@ -234,11 +269,12 @@ def _run_simulation_task():
 async def _save_incident_and_report(md_content: str, structured: dict):
     """Persist incident and report to MongoDB after simulation."""
     if db_module.incidents_collection is None:
+        print("Error saving to MongoDB: Database connection is None")
         return
     try:
         inc_id = _next_incident_id()
         risk_raw = structured.get("risk_score")
-        risk_score = int(risk_raw) if risk_raw and str(risk_raw).isdigit() else None
+        risk_score = int(risk_raw) if risk_raw and str(risk_raw).isdigit() else 0
 
         agent_notes_list = []
         for note in structured.get("agent_notes", []):
@@ -246,18 +282,23 @@ async def _save_incident_and_report(md_content: str, structured: dict):
                 agent_notes_list.append(f"[{note.get('agent', '')}] {note.get('note', '')}")
             else:
                 agent_notes_list.append(str(note))
+                
+        severity_val = structured.get("severity", "")
+        if severity_val:
+            severity_val = str(severity_val).upper()
 
         incident_doc = {
             "incident_id": inc_id,
-            "attack_type": structured.get("attack_type"),
+            "attack_type": structured.get("attack_type", ""),
             "risk_score": risk_score,
-            "severity": structured.get("severity"),
-            "source_ip": structured.get("source_ip"),
+            "severity": severity_val,
+            "source_ip": structured.get("source_ip", ""),
             "timestamp": datetime.utcnow(),
             "status": "open",
             "agent_notes": agent_notes_list,
         }
-        await db_module.incidents_collection.insert_one(incident_doc)
+        result = await db_module.incidents_collection.insert_one(incident_doc)
+        print(f"Incident saved with ID: {result.inserted_id}")
 
         report_doc = {
             "incident_id": inc_id,
@@ -268,7 +309,7 @@ async def _save_incident_and_report(md_content: str, structured: dict):
         }
         await db_module.reports_collection.insert_one(report_doc)
     except Exception as e:
-        print(f"⚠️  Failed to save incident/report to MongoDB: {e}")
+        print("Error saving to MongoDB:", str(e))
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -277,24 +318,33 @@ async def _save_incident_and_report(md_content: str, structured: dict):
 
 @app.post("/run-simulation")
 async def run_simulation(background_tasks: BackgroundTasks, current_user: dict = Depends(get_current_user)):
-    global _status
+    global _status, _session_active
     if _status == "running":
         raise HTTPException(status_code=409, detail="Simulation already running")
+    _session_active = True
+    set_log_session_active(True)
     background_tasks.add_task(_run_simulation_task)
     return {"accepted": True}
 
 
 @app.get("/logs", response_class=PlainTextResponse)
 def get_logs(path: Optional[str] = None):
+    global _session_active
+    if not _session_active:
+        return PlainTextResponse("timestamp,ip_address,user,status,endpoint\n", media_type="text/csv")
+        
     # Default path inferred from tools usage
     logs_path = path or os.path.join(CURRENT_DIR, "data", "simulation_logs.csv")
     if not os.path.isabs(logs_path):
         logs_path = os.path.abspath(logs_path)
     if not os.path.exists(logs_path):
-        raise HTTPException(status_code=404, detail=f"Logs not found: {logs_path}")
+        return PlainTextResponse("timestamp,ip_address,user,status,endpoint\n", media_type="text/csv")
     try:
+        print(f"GET /logs called — _session_active = {_session_active}")
         with open(logs_path, "r", encoding="utf-8") as f:
             content = f.read()
+            line_count = len(content.strip().split("\n")) - 1 if content.strip() else 0
+            print(f"Returning {line_count} log entries")
         return PlainTextResponse(content, media_type="text/csv; charset=utf-8")
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -302,11 +352,15 @@ def get_logs(path: Optional[str] = None):
 
 @app.get("/report", response_class=PlainTextResponse)
 def get_report(path: Optional[str] = None, current_user: dict = Depends(get_current_user)):
+    global _session_active, _current_incident_md
+    if not _session_active or not _current_incident_md:
+        return PlainTextResponse("", media_type="text/markdown")
+        
     report_path = path or os.path.join(CURRENT_DIR, "incident_report.md")
     if not os.path.isabs(report_path):
         report_path = os.path.abspath(report_path)
     if not os.path.exists(report_path):
-        raise HTTPException(status_code=404, detail=f"Report not found: {report_path}")
+        return PlainTextResponse(_current_incident_md, media_type="text/markdown")
     try:
         with open(report_path, "r", encoding="utf-8") as f:
             content = f.read()
@@ -317,7 +371,59 @@ def get_report(path: Optional[str] = None, current_user: dict = Depends(get_curr
 
 @app.get("/status")
 def get_status():
-    return {"status": _status}
+    global _status, _session_active
+    return {"status": _status, "session_active": _session_active}
+
+
+@app.get("/test-db")
+async def test_db():
+    if db_module.incidents_collection is None:
+        return {"status": "error", "message": "MongoDB is not connected"}
+    try:
+        test_doc = {
+            "incident_id": "INC-TEST-001",
+            "attack_type": "Test Attack",
+            "risk_score": 50,
+            "severity": "MEDIUM",
+            "source_ip": "127.0.0.1",
+            "timestamp": datetime.utcnow(),
+            "status": "open",
+            "agent_notes": ["This is a test note"]
+        }
+        result = await db_module.incidents_collection.insert_one(test_doc)
+        return {
+            "status": "success",
+            "message": "Test document inserted successfully",
+            "inserted_id": str(result.inserted_id),
+            "collection": "incidents",
+            "database": "cyberguard_db"
+        }
+    except Exception as e:
+        return {"status": "error", "message": f"Insert failed: {str(e)}"}
+
+@app.get("/db-status")
+async def db_status():
+    if db_module.db is None:
+        return {
+            "mongodb_connected": False,
+            "database": None,
+            "collections": [],
+            "incidents_count": 0
+        }
+    try:
+        collections = await db_module.db.list_collection_names()
+        count = await db_module.incidents_collection.count_documents({})
+        return {
+            "mongodb_connected": True,
+            "database": "cyberguard_db",
+            "collections": collections,
+            "incidents_count": count
+        }
+    except Exception as e:
+        return {
+            "mongodb_connected": False,
+            "error": str(e)
+        }
 
 
 @app.get("/llm-status")
@@ -340,13 +446,19 @@ async def get_llm_status():
 
 @app.get("/anomaly-report")
 def get_anomaly_report():
-    """Return the anomaly detection summary from the last scoring run."""
+    """Return the anomaly detection summary from the last scoring run in current session."""
+    global _session_active
+    if not _session_active:
+        return {"anomalous_count": 0, "anomalous_ips": [], "total_logs": 0}
     return anomaly_detector.get_summary()
 
 
 @app.post("/upload-logs")
 async def upload_logs(background_tasks: BackgroundTasks, file: UploadFile = File(...), current_user: dict = Depends(get_current_user)):
     """Accept a CSV upload, persist rows to MongoDB logs collection, then trigger the pipeline."""
+    global _session_active
+    _session_active = True
+    set_log_session_active(True)
     try:
         data_dir = os.path.join(CURRENT_DIR, "data")
         os.makedirs(data_dir, exist_ok=True)
@@ -456,17 +568,43 @@ def _parse_report_md(md_text: str) -> Dict[str, Any]:
 
 @app.get("/report/structured")
 def get_report_structured(path: Optional[str] = None, current_user: dict = Depends(get_current_user)):
+    global _session_active, _current_structured_report
+    if not _session_active or not _current_structured_report:
+        return {}
+        
     report_path = path or os.path.join(CURRENT_DIR, "incident_report.md")
     if not os.path.isabs(report_path):
         report_path = os.path.abspath(report_path)
     if not os.path.exists(report_path):
-        raise HTTPException(status_code=404, detail=f"Report not found: {report_path}")
+        return _current_structured_report or {}
     try:
         with open(report_path, "r", encoding="utf-8") as f:
             md = f.read()
         return _parse_report_md(md)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/reset-session")
+async def reset_session(current_user: dict = Depends(get_current_user)):
+    """Reset the current session state and cleanup local files."""
+    global _session_active, _current_incident_md, _current_structured_report, anomaly_context
+    _session_active = False
+    set_log_session_active(False)
+    _current_incident_md = None
+    _current_structured_report = None
+    anomaly_context = None
+    os.environ.pop("ANOMALY_CONTEXT", None)
+    
+    # Cleanup local files
+    for filename in ["incident_report.md", "data/simulation_logs.csv"]:
+        path = os.path.join(CURRENT_DIR, filename)
+        if os.path.exists(path):
+            try:
+                os.remove(path)
+            except:
+                pass
+                
+    return {"message": "Session reset successfully"}
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -595,6 +733,10 @@ async def stream_logs():
         nonlocal event_id
         try:
             while True:
+                if not _session_active:
+                    await asyncio.sleep(1.0)
+                    continue
+                    
                 try:
                     row = await asyncio.wait_for(q.get(), timeout=30.0)
                     event_id += 1

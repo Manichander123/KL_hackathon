@@ -33,17 +33,24 @@ const statusColors: Record<string, string> = {
 export default function History() {
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [severityFilter, setSeverityFilter] = useState<string>("ALL");
   const [attackFilter, setAttackFilter] = useState<string>("ALL");
 
   const fetchData = async () => {
     setLoading(true);
+    setError(null);
     try {
+      console.log("Fetching incidents from API...");
       const data = await getIncidents();
-      setIncidents(data);
+      console.log("Incidents received:", data);
+      setIncidents(data || []);
     } catch (err: any) {
+      console.error("Error fetching incidents:", err);
+      setError(err.message || "Failed to load incidents");
       toast.error("Failed to load incidents");
+      setIncidents([]);
     } finally {
       setLoading(false);
     }
@@ -141,6 +148,22 @@ export default function History() {
           <RefreshCw className="w-6 h-6 text-cyan-400 animate-spin" />
           <span className="ml-3 text-slate-400">Loading incidents...</span>
         </div>
+      ) : error ? (
+        <div className="flex flex-col items-center justify-center py-20 text-center">
+          <div className="w-16 h-16 rounded-2xl bg-red-500/10 border border-red-500/30 flex items-center justify-center mb-4">
+            <AlertTriangle className="w-8 h-8 text-red-400" />
+          </div>
+          <h3 className="text-white font-semibold text-lg mb-2">Failed to Load History</h3>
+          <p className="text-slate-500 text-sm max-w-sm mb-4">
+            There was a problem fetching incidents from the server.
+            <br />
+            {error}
+          </p>
+          <Button onClick={fetchData} variant="outline" className="border-red-500/30 text-red-400 hover:bg-red-500/10">
+            <RefreshCw className="w-4 h-4 mr-2" />
+            Try Again
+          </Button>
+        </div>
       ) : filtered.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-20 text-center">
           <div className="w-16 h-16 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center mb-4">
@@ -149,7 +172,7 @@ export default function History() {
           <h3 className="text-white font-semibold text-lg mb-2">No incidents found</h3>
           <p className="text-slate-500 text-sm max-w-sm">
             {incidents.length === 0
-              ? "Run a simulation from the Dashboard to generate your first incident report."
+              ? "Run a simulation from the Dashboard to generate your first incident report. Or, check your active filters."
               : "No incidents match the current filters. Try adjusting your filter criteria."}
           </p>
         </div>

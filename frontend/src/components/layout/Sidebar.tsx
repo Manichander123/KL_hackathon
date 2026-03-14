@@ -1,4 +1,5 @@
-import { NavLink } from "react-router-dom";
+import { NavLink, useNavigate } from "react-router-dom";
+
 import {
   LayoutDashboard,
   Search,
@@ -17,8 +18,9 @@ import { useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 
 const navItems = [
-  { to: "/", icon: Home, label: "Home" },
+  { to: "/home", icon: Home, label: "Home" },
   { to: "/dashboard", icon: LayoutDashboard, label: "Dashboard" },
+
   { to: "/monitor", icon: Radio, label: "Live Monitor" },
   { to: "/investigation", icon: Search, label: "Investigation" },
   { to: "/report", icon: FileText, label: "Reports" },
@@ -29,6 +31,7 @@ const navItems = [
 export function Sidebar() {
   const [collapsed, setCollapsed] = useState(false);
   const { logout } = useAuth();
+  const navigate = useNavigate();
 
   return (
     <aside
@@ -56,9 +59,15 @@ export function Sidebar() {
             key={item.to}
             to={item.to}
             end
+            onClick={(e) => {
+              if (item.label === "Home") {
+                e.preventDefault();
+                navigate("/home");
+              }
+            }}
             className={({ isActive }) =>
               cn(
-                "flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 group",
+                "flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 group cursor-pointer",
                 isActive
                   ? "bg-sidebar-accent text-sidebar-primary"
                   : "text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
@@ -77,6 +86,7 @@ export function Sidebar() {
           </NavLink>
         ))}
       </nav>
+
 
       {/* Agent Status */}
       <div

@@ -1,10 +1,29 @@
 export type BackendStatus = "running" | "idle";
+export interface StatusResponse {
+  status: BackendStatus;
+  session_active: boolean;
+}
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
 
 function getAuthToken() {
   return localStorage.getItem("cyberguard_token");
 }
+
+export function isTokenValid(): boolean {
+  const token = localStorage.getItem("cyberguard_token");
+  if (!token) return false;
+  try {
+    // decode JWT payload (middle part between dots)
+    const payload = JSON.parse(atob(token.split(".")[1]));
+    // check expiry
+    const now = Math.floor(Date.now() / 1000);
+    return payload.exp > now;
+  } catch {
+    return false;
+  }
+}
+
 
 function getHeaders(initHeaders?: HeadersInit) {
   const token = getAuthToken();
@@ -57,7 +76,7 @@ export async function fetchReportRaw(): Promise<string> {
   return res.text();
 }
 
-export async function fetchStatus(): Promise<{ status: BackendStatus }> {
+export async function fetchStatus(): Promise<StatusResponse> {
   const res = await fetch(`${BASE_URL}/status`, { method: "GET" }).then(handleResponse);
   return res.json();
 }
@@ -258,3 +277,12 @@ export async function deleteIncident(incidentId: string): Promise<any> {
   }).then(handleResponse);
   return res.json();
 }
+
+export async function resetSession(): Promise<any> {
+  const res = await fetch(`${BASE_URL}/reset-session`, {
+    method: "POST",
+    headers: getHeaders(),
+  }).then(handleResponse);
+  return res.json();
+}
+

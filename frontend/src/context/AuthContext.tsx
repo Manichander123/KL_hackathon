@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
-import { jwtDecode } from "jwt-decode";
+import { isTokenValid } from "@/lib/api";
 
 interface User {
   name: string;
@@ -13,6 +13,7 @@ interface AuthContextType {
   login: (token: string, user: User) => void;
   logout: () => void;
   isAuthenticated: boolean;
+  isLoading: boolean;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -20,26 +21,26 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    const storedToken = localStorage.getItem("cyberguard_token");
-    if (storedToken) {
-      try {
-        const decoded: any = jwtDecode(storedToken);
-        const isExpired = decoded.exp * 1000 < Date.now();
-        if (isExpired) {
-          logout();
-        } else {
+    const initAuth = async () => {
+      setIsLoading(true);
+      const valid = isTokenValid();
+      if (valid) {
+        const storedToken = localStorage.getItem("cyberguard_token");
+        const storedUser = localStorage.getItem("cyberguard_user");
+        if (storedToken && storedUser) {
           setToken(storedToken);
-          const storedUser = localStorage.getItem("cyberguard_user");
-          if (storedUser) {
-            setUser(JSON.parse(storedUser));
-          }
+          setUser(JSON.parse(storedUser));
         }
-      } catch (err) {
-        logout();
+      } else {
+        localStorage.removeItem("cyberguard_token");
+        localStorage.removeItem("cyberguard_user");
       }
-    }
+      setIsLoading(false);
+    };
+    initAuth();
   }, []);
 
   const login = (newToken: string, newUser: User) => {
@@ -50,7 +51,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = () => {
-    // Try to call the server logout endpoint (fire-and-forget)
     const tok = localStorage.getItem("cyberguard_token");
     if (tok) {
       fetch(
@@ -62,15 +62,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.removeItem("cyberguard_user");
     setToken(null);
     setUser(null);
-    window.location.href = "/signin";
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, login, logout, isAuthenticated: !!token }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        token,
+        login,
+        logout,
+        isAuthenticated: !!token,
+        isLoading,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );
 };
+
 
 export const useAuth = () => {
   const context = useContext(AuthContext);

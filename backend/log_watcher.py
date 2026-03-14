@@ -65,6 +65,18 @@ _loop: Optional[asyncio.AbstractEventLoop] = None
 # Callback for threshold evaluation (set by server.py)
 _on_new_row: Optional[Callable] = None
 
+# Session gate — if False, we ignore new rows (persistence/broadcast)
+_is_session_active: bool = False
+
+def set_session_active(state: bool) -> None:
+    global _is_session_active
+    print(f"log_watcher: session state changed to {state}")
+    _is_session_active = state
+    if not state:
+        replay_buffer.clear()
+
+
+
 
 def set_event_loop(loop: asyncio.AbstractEventLoop) -> None:
     global _loop
@@ -195,7 +207,10 @@ _event_counter_lock = threading.Lock()
 
 def _process_row(row: Dict[str, Any]) -> None:
     """Central pipeline: CSV append → GeoIP enrich → deque → broadcast → Redis → threshold callback."""
-    global _event_counter
+    global _event_counter, _is_session_active
+
+    if not _is_session_active:
+        return
 
     # Enrich with GeoIP
     ip = row.get("ip_address", "0.0.0.0")

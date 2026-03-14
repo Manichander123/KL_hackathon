@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AgentLog } from "@/components/dashboard/AgentFeed";
-import { fetchLogs, fetchStatus, runSimulation, getStreamUrl, getAlertsLiveUrl } from "@/lib/api";
+import { fetchLogs, fetchStatus, runSimulation, resetSession, getStreamUrl, getAlertsLiveUrl } from "@/lib/api";
 
 export interface LiveAlert {
   id: string;
@@ -156,6 +156,7 @@ export function useBackend() {
     const poll = async () => {
       try {
         const s = await fetchStatus();
+        console.log('session_active from backend:', s.session_active);
         setStatus(s.status);
       } catch {
         // ignore
@@ -166,12 +167,14 @@ export function useBackend() {
     return () => clearInterval(id);
   }, []);
 
+
   // If not using SSE, also fetch initial logs
   useEffect(() => {
     if (usingSSE.current) return;
     fetchLogs()
       .then((l) => {
         const lines = l.split(/\r?\n/).filter((x) => x.trim().length > 0);
+        console.log('fetchLogs called — logs returned:', lines.length - 1);
         const content = lines.slice(1);
         const mapped: AgentLog[] = content.map((line, i) => ({
           id: `backend-log-${i}`,
@@ -185,12 +188,25 @@ export function useBackend() {
       .catch(() => {});
   }, []);
 
+
   const start = useCallback(async () => {
     await runSimulation();
     setStatus("running");
   }, []);
 
+  const reset = useCallback(async () => {
+    try {
+      await resetSession();
+    } catch (err) {
+      console.error("Failed to reset session on backend:", err);
+    }
+    setLogs([]);
+    setLiveRows([]);
+    setLiveAlerts([]);
+    setStatus("idle");
+  }, []);
+
   const statusBadge = useMemo(() => status, [status]);
 
-  return { status: statusBadge, logs, liveRows, liveAlerts, start, sseConnected };
+  return { status: statusBadge, logs, liveRows, liveAlerts, start, reset, sseConnected };
 }
