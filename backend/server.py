@@ -1,9 +1,13 @@
+import asyncio
+import json
 import os
 import sys
+from contextlib import asynccontextmanager
 from typing import Optional
 from fastapi import FastAPI, BackgroundTasks, HTTPException, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
+from sse_starlette.sse import EventSourceResponse
 import re
 from typing import Dict, Any
 
@@ -14,8 +18,35 @@ if SRC_DIR not in sys.path:
     sys.path.insert(0, SRC_DIR)
 
 from cyberguard.main import run as run_crew  # noqa: E402
+from cyberguard.crew import ACTIVE_LLM_BACKEND, ACTIVE_LLM_MODEL  # noqa: E402
+from tail_watcher import start_watcher, subscribe, unsubscribe  # noqa: E402
+from anomaly_detector import AnomalyDetector  # noqa: E402
+from auto_responder import execute_response, get_audit_log  # noqa: E402
+import pandas as pd  # noqa: E402
 
-app = FastAPI(title="Cyberguard API", version="1.0.0")
+# Shared anomaly detector instance
+anomaly_detector = AnomalyDetector()
+
+# Anomaly summary string injected into SENTRY agent context
+anomaly_context: Optional[str] = None
+
+# Default dry-run mode from env
+AUTO_RESPOND_DRY_RUN = os.environ.get("AUTO_RESPOND_DRY_RUN", "true").strip().lower() != "false"
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Start the live log ingestor as a background task
+    watcher_task = asyncio.create_task(start_watcher())
+    yield
+    watcher_task.cancel()
+    try:
+        await watcher_task
+    except asyncio.CancelledError:
+        pass
+
+
+app = FastAPI(title="Cyberguard API", version="1.0.0", lifespan=lifespan)
 
 # CORS for local frontend (include 8080 for alternate dev server port)
 origins = [
@@ -39,11 +70,42 @@ _status: str = "idle"
 
 
 def _run_simulation_task():
-    global _status
+    global _status, anomaly_context
     try:
         _status = "running"
+
+        # Run anomaly detection on current logs before passing to crew
+        csv_path = os.path.join(CURRENT_DIR, "data", "simulation_logs.csv")
+        if os.path.exists(csv_path):
+            try:
+                df = pd.read_csv(csv_path)
+                df = anomaly_detector.score_dataframe(df)
+                summary = anomaly_detector.get_summary()
+                if summary["anomalous_ips"]:
+                    anomaly_context = (
+                        "Pre-analysis anomaly detection flagged the following IPs as anomalous: "
+                        + ", ".join(summary["anomalous_ips"])
+                    )
+                    os.environ["ANOMALY_CONTEXT"] = anomaly_context
+                else:
+                    anomaly_context = None
+                    os.environ.pop("ANOMALY_CONTEXT", None)
+            except Exception:
+                pass
+
         # Call existing business logic (do not modify)
         run_crew()
+
+        # After crew completes, run auto-response engine
+        report_path = os.path.join(CURRENT_DIR, "incident_report.md")
+        if os.path.exists(report_path):
+            try:
+                with open(report_path, "r", encoding="utf-8") as f:
+                    md = f.read()
+                structured = _parse_report_md(md)
+                execute_response(structured, dry_run=AUTO_RESPOND_DRY_RUN)
+            except Exception:
+                pass
     finally:
         _status = "idle"
 
@@ -91,6 +153,30 @@ def get_report(path: Optional[str] = None):
 @app.get("/status")
 def get_status():
     return {"status": _status}
+
+
+@app.get("/llm-status")
+async def get_llm_status():
+    """Return current LLM backend info and Ollama availability."""
+    import httpx
+    ollama_available = False
+    try:
+        async with httpx.AsyncClient(timeout=3.0) as client:
+            resp = await client.get("http://localhost:11434/api/tags")
+            ollama_available = resp.status_code == 200
+    except Exception:
+        pass
+    return {
+        "backend": ACTIVE_LLM_BACKEND,
+        "model": ACTIVE_LLM_MODEL,
+        "ollama_available": ollama_available,
+    }
+
+
+@app.get("/anomaly-report")
+def get_anomaly_report():
+    """Return the anomaly detection summary from the last scoring run."""
+    return anomaly_detector.get_summary()
 
 
 @app.post("/upload-logs")
@@ -200,3 +286,59 @@ def get_report_structured(path: Optional[str] = None):
         return _parse_report_md(md)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# ---------------------------------------------------------------------------
+# SSE stream — live log rows from tail_watcher
+# ---------------------------------------------------------------------------
+
+@app.get("/stream")
+async def stream_logs():
+    """Server-Sent Events endpoint streaming new log rows in real time."""
+    q = subscribe()
+
+    async def event_generator():
+        try:
+            while True:
+                try:
+                    row = await asyncio.wait_for(q.get(), timeout=30.0)
+                    yield json.dumps({"type": "log", "data": row})
+                except asyncio.TimeoutError:
+                    # Send keep-alive comment to prevent connection timeout
+                    yield ": keepalive"
+        except asyncio.CancelledError:
+            pass
+        finally:
+            unsubscribe(q)
+
+    return EventSourceResponse(event_generator())
+
+
+# ---------------------------------------------------------------------------
+# Auto-Response Engine endpoints
+# ---------------------------------------------------------------------------
+
+from pydantic import BaseModel  # noqa: E402
+
+
+class AutoRespondRequest(BaseModel):
+    dry_run: bool = True
+
+
+@app.post("/auto-respond")
+def trigger_auto_respond(body: AutoRespondRequest):
+    """Manually trigger auto-response with configurable dry_run flag."""
+    report_path = os.path.join(CURRENT_DIR, "incident_report.md")
+    if not os.path.exists(report_path):
+        raise HTTPException(status_code=404, detail="No incident report found")
+    with open(report_path, "r", encoding="utf-8") as f:
+        md = f.read()
+    structured = _parse_report_md(md)
+    actions = execute_response(structured, dry_run=body.dry_run)
+    return {"actions": actions}
+
+
+@app.get("/response-audit")
+def get_response_audit():
+    """Return the full auto-response audit log."""
+    return get_audit_log()

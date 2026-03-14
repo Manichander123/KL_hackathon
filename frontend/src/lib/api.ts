@@ -66,3 +66,39 @@ export async function fetchStructuredReport(): Promise<StructuredReport> {
   const res = await fetch(`${BASE_URL}/report/structured`, { method: "GET" }).then(handleResponse);
   return res.json();
 }
+
+// --- New API functions (Task 5) ---
+
+export interface LlmStatus {
+  backend: string;
+  model: string;
+  ollama_available: boolean;
+}
+
+export async function getLlmStatus(): Promise<LlmStatus> {
+  const res = await fetch(`${BASE_URL}/llm-status`, { method: "GET" }).then(handleResponse);
+  return res.json();
+}
+
+export interface AnomalyReport {
+  anomalous_count: number;
+  anomalous_ips: string[];
+}
+
+export async function getAnomalyReport(): Promise<AnomalyReport> {
+  const res = await fetch(`${BASE_URL}/anomaly-report`, { method: "GET" }).then(handleResponse);
+  return res.json();
+}
+
+export async function postAutoRespond(dryRun: boolean): Promise<{ actions: unknown[] }> {
+  const res = await fetch(`${BASE_URL}/auto-respond`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ dry_run: dryRun }),
+  }).then(handleResponse);
+  return res.json();
+}
+
+export function getStreamUrl(): string {
+  return `${BASE_URL}/stream`;
+}

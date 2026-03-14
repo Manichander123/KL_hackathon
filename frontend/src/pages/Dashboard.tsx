@@ -8,6 +8,7 @@ import {
   FileSearch,
   ListChecks,
   MessageSquare,
+  Shield,
 } from "lucide-react";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { ControlPanel } from "@/components/dashboard/ControlPanel";
@@ -17,7 +18,11 @@ import { useNavigate } from "react-router-dom";
 import { useBackend } from "@/hooks/useBackend";
 import {
   fetchStructuredReport,
+  getLlmStatus,
+  getAnomalyReport,
   type StructuredReport,
+  type LlmStatus,
+  type AnomalyReport,
 } from "@/lib/api";
 import type { Incident } from "@/components/dashboard/IncidentCard";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -55,8 +60,10 @@ function mapStructuredToIncident(s: StructuredReport | null): Incident | null {
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { status, logs, start } = useBackend();
+  const { status, logs, start, sseConnected } = useBackend();
   const [structured, setStructured] = useState<StructuredReport | null>(null);
+  const [llmStatus, setLlmStatus] = useState<LlmStatus | null>(null);
+  const [anomalyReport, setAnomalyReport] = useState<AnomalyReport | null>(null);
 
   useEffect(() => {
     if (status !== "idle") return;
@@ -80,6 +87,16 @@ export default function Dashboard() {
     };
   }, [status]);
 
+  // Fetch LLM status on mount
+  useEffect(() => {
+    getLlmStatus().then(setLlmStatus).catch(() => {});
+  }, []);
+
+  // Fetch anomaly report on mount and after each simulation
+  useEffect(() => {
+    getAnomalyReport().then(setAnomalyReport).catch(() => {});
+  }, [status]);
+
   const incident = useMemo(() => mapStructuredToIncident(structured), [structured]);
   const isInvestigating = status === "running";
 
@@ -88,6 +105,32 @@ export default function Dashboard() {
 
   return (
     <div className="p-6 space-y-6">
+      {/* Header badges: LLM Backend + Live Log Indicator */}
+      <div className="flex items-center gap-3 flex-wrap">
+        {llmStatus && (
+          <Badge
+            variant="secondary"
+            className={
+              llmStatus.backend === "ollama"
+                ? "bg-green-500/20 text-green-400 border-green-500/30"
+                : "bg-blue-500/20 text-blue-400 border-blue-500/30"
+            }
+          >
+            LLM: {llmStatus.backend} ({llmStatus.model})
+          </Badge>
+        )}
+        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span
+            className={`inline-block h-2 w-2 rounded-full ${
+              sseConnected
+                ? "bg-green-500 animate-pulse"
+                : "bg-gray-400"
+            }`}
+          />
+          {sseConnected ? "Live Feed" : "Polling"}
+        </div>
+      </div>
+
       {/* System Overview Cards */}
       <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
@@ -135,6 +178,39 @@ export default function Dashboard() {
           subtitle={status === "running" ? "Processing" : "Ready"}
         />
       </section>
+
+      {/* Anomaly Detection Panel */}
+      {anomalyReport && (
+        <Card className="border-border">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base flex items-center gap-2">
+              <Shield className="w-4 h-4" />
+              Anomaly Detection
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex items-center gap-4 flex-wrap">
+              <span className="text-sm text-muted-foreground">
+                Anomalous IPs: <span className="font-bold text-foreground">{anomalyReport.anomalous_count}</span>
+              </span>
+              {anomalyReport.anomalous_ips.map((ip) => (
+                <Badge
+                  key={ip}
+                  variant="secondary"
+                  className="bg-red-500/20 text-red-400 border-red-500/30"
+                >
+                  {ip}
+                </Badge>
+              ))}
+              {anomalyReport.anomalous_count === 0 && (
+                <Badge variant="secondary" className="bg-safe/20 text-safe border-safe/30">
+                  All Clear
+                </Badge>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Main Content */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">

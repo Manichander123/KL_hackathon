@@ -1,5 +1,5 @@
 import os
-from crewai import Agent, Crew, Process, Task
+from crewai import Agent, Crew, Process, Task, LLM
 from crewai.project import CrewBase, agent, crew, task
 
 # --- IMPORTS ---
@@ -12,6 +12,30 @@ from .tools import (
     execute_containment_playbook
 )
 
+
+def _build_llm():
+    """Build LLM instance based on LLM_BACKEND env var (groq or ollama)."""
+    backend = os.environ.get("LLM_BACKEND", "groq").strip().lower()
+    if backend == "ollama":
+        model = os.environ.get("OLLAMA_MODEL", "deepseek-r1:7b").strip()
+        return LLM(
+            model=f"ollama/{model}",
+            base_url=os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434"),
+            request_timeout=120,
+        )
+    # Default: groq
+    return "groq/llama-3.3-70b-versatile"
+
+
+# Module-level so server.py can inspect it
+ACTIVE_LLM_BACKEND = os.environ.get("LLM_BACKEND", "groq").strip().lower()
+ACTIVE_LLM_MODEL = (
+    f"ollama/{os.environ.get('OLLAMA_MODEL', 'deepseek-r1:7b').strip()}"
+    if ACTIVE_LLM_BACKEND == "ollama"
+    else "groq/llama-3.3-70b-versatile"
+)
+
+
 @CrewBase
 class Cyberguard:
     """Cyberguard - PRODUCTION READY 2026"""
@@ -22,13 +46,17 @@ class Cyberguard:
     # Use the flagship Llama 3.3 model
     MODEL_NAME = "groq/llama-3.3-70b-versatile"
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._llm = _build_llm()
+
     # --- AGENTS ---
 
     @agent
     def sentry_agent(self) -> Agent:
         return Agent(
             config=self.agents_config['sentry_agent'],
-            llm=self.MODEL_NAME,
+            llm=self._llm,
             verbose=True,
             allow_delegation=False, # Sentry works alone
             tools=[analyze_log_anomalies],
@@ -39,7 +67,7 @@ class Cyberguard:
     def hunter_agent(self) -> Agent:
         return Agent(
             config=self.agents_config['hunter_agent'],
-            llm=self.MODEL_NAME,
+            llm=self._llm,
             verbose=True,
             allow_delegation=False, # Hunter works alone
             tools=[check_threat_intelligence],
@@ -50,7 +78,7 @@ class Cyberguard:
     def detective_agent(self) -> Agent:
         return Agent(
             config=self.agents_config['detective_agent'],
-            llm=self.MODEL_NAME,
+            llm=self._llm,
             verbose=True,
             # CRITICAL FIX: Disable delegation to save 2000+ tokens
             allow_delegation=False, 
@@ -62,7 +90,7 @@ class Cyberguard:
     def judge_agent(self) -> Agent:
         return Agent(
             config=self.agents_config['judge_agent'],
-            llm=self.MODEL_NAME,
+            llm=self._llm,
             verbose=True,
             # CRITICAL FIX: Disable delegation
             allow_delegation=False,
@@ -73,7 +101,7 @@ class Cyberguard:
     def medic_agent(self) -> Agent:
         return Agent(
             config=self.agents_config['medic_agent'],
-            llm=self.MODEL_NAME,
+            llm=self._llm,
             verbose=True,
             allow_delegation=False,
             tools=[execute_containment_playbook], 
@@ -84,7 +112,7 @@ class Cyberguard:
     def scribe_agent(self) -> Agent:
         return Agent(
             config=self.agents_config['scribe_agent'],
-            llm=self.MODEL_NAME,
+            llm=self._llm,
             verbose=True,
             allow_delegation=False,
             system_template="You are the Scribe. Write a markdown report."
@@ -94,7 +122,12 @@ class Cyberguard:
 
     @task
     def sentry_task(self) -> Task:
-        return Task(config=self.tasks_config['sentry_task'])
+        config = dict(self.tasks_config['sentry_task'])
+        # Inject anomaly detection context if available
+        anomaly_ctx = os.environ.get("ANOMALY_CONTEXT", "")
+        if anomaly_ctx:
+            config["description"] = anomaly_ctx + "\n\n" + config.get("description", "")
+        return Task(config=config)
 
     @task
     def hunter_task(self) -> Task:
