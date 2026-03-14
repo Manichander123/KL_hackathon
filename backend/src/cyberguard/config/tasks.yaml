@@ -1,0 +1,113 @@
+sentry_task:
+  description: >
+    Use the 'analyze_log_anomalies' tool to scan the logs.
+    You must identify ALL threats found by the tool:
+    1. Brute Force IPs
+    2. SQL Injection IPs (Critical)
+    3. Web Scanners (Reconnaissance)
+    
+    Do NOT summarize them as just "attacks". List every IP and its specific attack type.
+  expected_output: >
+    A strict list of IPs and their attack vectors.
+    Example: 
+    - 192.168.1.55 (Brute Force)
+    - 45.33.22.11 (SQL Injection)
+  agent: sentry_agent
+
+hunter_task:
+  description: >
+    You are a Threat Intelligence Analyst.
+    
+    STEP 1: Receive the list of suspicious IP addresses identified by the Sentry Agent.
+    
+    STEP 2: For EVERY IP in that list, you MUST use the tool named 'check_threat_intelligence'.
+    - Do NOT guess. Do NOT use any other tool name.
+    - Pass the exact IP address to the tool.
+    
+    STEP 3: Compile the results.
+    - If the tool returns data (Malicious/Safe), record it.
+    - If the tool says "Not found", record it as "Unknown/No Record".
+    
+    CRITICAL: Do not invent threat data. If the database is empty for an IP, say so.
+  expected_output: >
+    A structured list of Threat Intelligence findings.
+    Format:
+    - [IP Address]: [Malicious/Safe] - [Description/ISP] (Confidence: [Score])
+  agent: hunter_agent
+
+detective_task:
+  description: >
+    You are a Digital Forensics Expert.
+    
+    STEP 1: TIMELINE RECONSTRUCTION.
+    Use the 'build_attack_timeline' tool.
+    CRITICAL: You MUST use the exact file path: 'data/simulation_logs.csv'.
+    (Do NOT try 'logs.csv' or any other path).
+    
+    STEP 2: CORRELATION (Connect the dots).
+    - Did the Port Scan (203.x) happen BEFORE the SQL Injection?
+    - Did the Brute Force (192.x) happen at the same time as other attacks?
+    - Analyze the SQL syntax (e.g., 'DROP TABLE') to determine malicious intent.
+    
+    STEP 3: NARRATIVE.
+    Write a chronological story of the attack. You MUST quote specific timestamps.
+  expected_output: >
+    A forensic narrative connecting the attacks, explicitly citing timestamps from 'data/simulation_logs.csv'.
+  agent: detective_agent
+
+judge_task:
+  description: >
+    Review the findings from the Detective. Calculate a Risk Score (0-100).
+    
+    CRITICAL SCORING RULES:
+    1. BASE SCORE: Start at 0.
+    2. ATTACK TYPE BONUSES (Add these):
+       - SQL Injection: +50 points (Critical Threat)
+       - Brute Force: +30 points
+       - Web Scanning: +10 points
+    3. MULTIPLIER: If more than one attack type is present, add +20 points (Coordinated Attack).
+    4. THREAT INTEL: If Hunter confirmed the IP is malicious, add +10 points.
+    
+    EXAMPLE: SQL Injection (50) + Scanning (10) + Coordinated (20) = 80 (High).
+    
+    If the final score is > 80, label it "CRITICAL".
+    If the final score is > 50, label it "HIGH".
+  expected_output: >
+    A final calculated Risk Score and a Severity Label (LOW, MEDIUM, HIGH, CRITICAL).
+    Explain the math used to reach this score.
+  agent: judge_agent
+
+medic_task:
+  description: >
+    Generate Linux firewall commands to block the ACTUAL malicious IPs identified (not made-up ones).
+    Use iptables commands to DROP traffic from these IPs.
+    If no malicious IPs were identified, state "No remediation required."
+  expected_output: >
+    Actual iptables commands for the real IPs.
+    Example: "iptables -A INPUT -s 192.168.1.55 -j DROP"
+  agent: medic_agent
+
+scribe_task:
+  description: >
+    Generate a **Board-Level Cybersecurity Incident Report**. 
+    The tone must be authoritative, forensic, and concise (BLUF - Bottom Line Up Front).
+    
+    REQUIRED SECTIONS:
+    1. **Executive Summary**: A high-level overview for non-technical stakeholders (CISO/CEO).
+    2. **Cyber Kill Chain Analysis** (The Forensic Timeline):
+       - **Phase 1: Reconnaissance** (Detail the scanning activity & timestamps).
+       - **Phase 2: Weaponization & Delivery** (Detail the Brute Force/Distraction).
+       - **Phase 3: Exploitation & Actions on Objectives** (Detail the SQL Injection & Payloads).
+    3. **Indicators of Compromise (IOCs)**: A clean list/table of the malicious IPs and their roles.
+    4. **Risk Quantification**: The Risk Score (0-100) and justification.
+    5. **Containment & Remediation**: The exact 'iptables' commands to execute.
+    
+    CRITICAL: Use the CURRENT DATE (February 2026). 
+    CRITICAL: Cite specific timestamps for every phase of the Kill Chain.
+    
+    IMPORTANT: The report must include the keywords 'Risk Score:', 'Severity:', and 'Attack Type:' formatted clearly so they can be parsed by automated systems.
+  expected_output: >
+    A top-tier "Forensic Incident Report" formatted in Markdown. 
+    It must include a clear "Kill Chain" breakdown, distinct "Phase" headers, and actionable "Indicators of Compromise."
+    Must contain key metrics: Risk Score, Severity, and Attack Type.
+  agent: scribe_agent

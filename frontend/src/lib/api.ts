@@ -1,0 +1,68 @@
+export type BackendStatus = "running" | "idle";
+
+const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
+
+async function handleResponse(res: Response) {
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(text || `HTTP ${res.status}`);
+  }
+  return res;
+}
+
+export async function runSimulation(): Promise<{ accepted: boolean }> {
+  const res = await fetch(`${BASE_URL}/run-simulation`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+  }).then(handleResponse);
+  return res.json();
+}
+
+export async function fetchLogs(): Promise<string> {
+  const res = await fetch(`${BASE_URL}/logs`, { method: "GET" }).then(handleResponse);
+  return res.text();
+}
+
+export async function fetchReport(): Promise<string> {
+  const res = await fetch(`${BASE_URL}/report`, { method: "GET" }).then(handleResponse);
+  return res.text();
+}
+
+export async function fetchReportRaw(): Promise<string> {
+  const res = await fetch(`${BASE_URL}/report/raw`, { method: "GET" }).then(handleResponse);
+  return res.text();
+}
+
+export async function fetchStatus(): Promise<{ status: BackendStatus }> {
+  const res = await fetch(`${BASE_URL}/status`, { method: "GET" }).then(handleResponse);
+  return res.json();
+}
+
+export async function uploadLogs(file: File): Promise<{ accepted: boolean }> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  const res = await fetch(`${BASE_URL}/upload-logs`, {
+    method: "POST",
+    body: form,
+  }).then(handleResponse);
+  return res.json();
+}
+
+export interface StructuredReport {
+  incident_id?: string | null;
+  timestamps?: { created?: string | null; updated?: string | null };
+  attack_type?: string | null;
+  risk_score?: string | null;
+  severity?: string | null;
+  source_ip?: string | null;
+  targeted_service?: string | null;
+  evidence?: string | null;
+  recommended_actions: string[];
+  agent_notes: { agent: string; note: string }[];
+  timeline: { time: string; event: string }[];
+}
+
+export async function fetchStructuredReport(): Promise<StructuredReport> {
+  const res = await fetch(`${BASE_URL}/report/structured`, { method: "GET" }).then(handleResponse);
+  return res.json();
+}

@@ -1,0 +1,209 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* CyberGuard SOC Dashboard Design System */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+@layer base {
+  :root {
+    /* Core Dark Theme */
+    --background: 216 28% 5%;
+    --foreground: 210 40% 96%;
+
+    /* Card surfaces */
+    --card: 216 25% 9%;
+    --card-foreground: 210 40% 96%;
+
+    /* Elevated surfaces */
+    --popover: 216 25% 11%;
+    --popover-foreground: 210 40% 96%;
+
+    /* Primary - Cyber Cyan */
+    --primary: 192 95% 50%;
+    --primary-foreground: 216 28% 5%;
+
+    /* Secondary - Muted blue-gray */
+    --secondary: 217 19% 17%;
+    --secondary-foreground: 210 40% 90%;
+
+    /* Muted surfaces */
+    --muted: 217 19% 14%;
+    --muted-foreground: 215 20% 55%;
+
+    /* Accent - Electric blue */
+    --accent: 210 100% 60%;
+    --accent-foreground: 216 28% 5%;
+
+    /* Alert colors */
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 210 40% 98%;
+
+    /* Severity levels */
+    --critical: 0 84% 60%;
+    --high: 25 95% 53%;
+    --medium: 45 93% 47%;
+    --safe: 142 76% 46%;
+
+    /* Borders */
+    --border: 217 19% 18%;
+    --input: 217 19% 18%;
+    --ring: 192 95% 50%;
+
+    --radius: 0.5rem;
+
+    /* Glow effects */
+    --glow-primary: 0 0 20px hsl(192 95% 50% / 0.3);
+    --glow-critical: 0 0 20px hsl(0 84% 60% / 0.4);
+    --glow-safe: 0 0 20px hsl(142 76% 46% / 0.3);
+
+    /* Sidebar */
+    --sidebar-background: 216 28% 7%;
+    --sidebar-foreground: 210 40% 90%;
+    --sidebar-primary: 192 95% 50%;
+    --sidebar-primary-foreground: 216 28% 5%;
+    --sidebar-accent: 217 19% 14%;
+    --sidebar-accent-foreground: 210 40% 96%;
+    --sidebar-border: 217 19% 15%;
+    --sidebar-ring: 192 95% 50%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-family: 'Inter', sans-serif;
+  }
+
+  /* Terminal/Code font */
+  .font-mono {
+    font-family: 'JetBrains Mono', monospace;
+  }
+}
+
+@layer components {
+  /* Glowing card effect */
+  .card-glow {
+    @apply relative overflow-hidden;
+    box-shadow: 0 0 40px -10px hsl(var(--primary) / 0.15);
+  }
+
+  .card-glow::before {
+    content: '';
+    @apply absolute inset-0 opacity-0 transition-opacity duration-300;
+    background: linear-gradient(135deg, hsl(var(--primary) / 0.1) 0%, transparent 50%);
+  }
+
+  .card-glow:hover::before {
+    @apply opacity-100;
+  }
+
+  /* Critical alert pulse */
+  .pulse-critical {
+    animation: pulse-critical 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+
+  @keyframes pulse-critical {
+    0%, 100% {
+      box-shadow: 0 0 0 0 hsl(var(--critical) / 0.4);
+    }
+    50% {
+      box-shadow: 0 0 20px 4px hsl(var(--critical) / 0.2);
+    }
+  }
+
+  /* Safe status glow */
+  .glow-safe {
+    box-shadow: 0 0 12px hsl(var(--safe) / 0.4);
+  }
+
+  /* Terminal scrollbar */
+  .terminal-scroll::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .terminal-scroll::-webkit-scrollbar-track {
+    background: hsl(var(--muted));
+    border-radius: 3px;
+  }
+
+  .terminal-scroll::-webkit-scrollbar-thumb {
+    background: hsl(var(--primary) / 0.5);
+    border-radius: 3px;
+  }
+
+  .terminal-scroll::-webkit-scrollbar-thumb:hover {
+    background: hsl(var(--primary) / 0.7);
+  }
+
+  /* Gradient text */
+  .text-gradient-cyber {
+    @apply bg-clip-text text-transparent;
+    background-image: linear-gradient(135deg, hsl(var(--primary)) 0%, hsl(var(--accent)) 100%);
+  }
+
+  /* Status indicator */
+  .status-dot {
+    @apply w-2 h-2 rounded-full;
+    animation: status-pulse 2s ease-in-out infinite;
+  }
+
+  @keyframes status-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.5; }
+  }
+
+  /* Scanline effect for terminal */
+  .scanlines::after {
+    content: '';
+    @apply absolute inset-0 pointer-events-none opacity-[0.03];
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      hsl(var(--foreground) / 0.03) 2px,
+      hsl(var(--foreground) / 0.03) 4px
+    );
+  }
+}
+
+@layer utilities {
+  .text-critical { color: hsl(var(--critical)); }
+  .text-high { color: hsl(var(--high)); }
+  .text-medium { color: hsl(var(--medium)); }
+  .text-safe { color: hsl(var(--safe)); }
+  
+  .bg-critical { background-color: hsl(var(--critical)); }
+  .bg-high { background-color: hsl(var(--high)); }
+  .bg-medium { background-color: hsl(var(--medium)); }
+  .bg-safe { background-color: hsl(var(--safe)); }
+
+  .border-critical { border-color: hsl(var(--critical)); }
+  .border-high { border-color: hsl(var(--high)); }
+  .border-medium { border-color: hsl(var(--medium)); }
+  .border-safe { border-color: hsl(var(--safe)); }
+}
+
+/* Landing page extras */
+@keyframes float {
+  0%, 100% { transform: translateY(0px); }
+  50%       { transform: translateY(-10px); }
+}
+
+@keyframes shine {
+  0%   { background-position: -200% center; }
+  100% { background-position: 200% center; }
+}
+
+.animate-float {
+  animation: float 4s ease-in-out infinite;
+}
+
+.hover\:scale-102:hover {
+  transform: scale(1.02);
+}
+
