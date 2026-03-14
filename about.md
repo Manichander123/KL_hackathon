@@ -86,7 +86,7 @@ Cyberguard is an **AI-powered Security Operations Center (SOC)** platform with t
 | **Node.js** | ≥ 18.x | [nodejs.org](https://nodejs.org) |
 | **UV** (Python pkg mgr) | latest | `pip install uv` |
 | **Groq API Key** | required for AI agents | [console.groq.com](https://console.groq.com) |
-| **Redis** | optional | `sudo apt install redis-server` |
+| **Redis** | via docker-compose | `docker compose up -d` (included in project) |
 | **nmap** | optional (for port scanning) | `sudo apt install nmap` |
 | **Ollama** | optional (for local LLM) | [ollama.ai](https://ollama.ai) |
 
@@ -133,7 +133,7 @@ All configuration lives in `backend/.env`. Here's every variable:
 | Variable | Description | Default |
 |---|---|---|
 | `LLM_BACKEND` | `groq` (cloud) or `ollama` (local) | `groq` |
-| `OLLAMA_MODEL` | Ollama model to use | `deepseek-r1:7b` |
+| `OLLAMA_MODEL` | Ollama model to use | `deepseek-r1:1.5b` |
 | `MODEL` | Groq model name | `groq/llama-3.3-70b-versatile` |
 
 ### Optional — Log Watcher
@@ -172,6 +172,13 @@ All configuration lives in `backend/.env`. Here's every variable:
 ---
 
 ## Running the Application
+
+### Step 0 — Start Redis
+
+```bash
+# From the project root
+docker compose up -d
+```
 
 Open **two terminals**:
 
@@ -862,17 +869,17 @@ To use a local LLM instead of Groq cloud:
 1. **Install Ollama:** https://ollama.ai
 2. **Pull the model:**
    ```bash
-   ollama pull deepseek-r1:7b
+   ollama pull deepseek-r1:1.5b
    ```
 3. **Configure `.env`:**
    ```env
    LLM_BACKEND=ollama
-   OLLAMA_MODEL=deepseek-r1:7b
+   OLLAMA_MODEL=deepseek-r1:1.5b
    ```
 4. **Verify:**
    ```bash
    curl http://localhost:8000/llm-status
-   # → {"backend": "ollama", "model": "ollama/deepseek-r1:7b", "ollama_available": true}
+   # → {"backend": "ollama", "model": "ollama/deepseek-r1:1.5b", "ollama_available": true}
    ```
 
 > Local inference is slower (~2–5 min per agent). Set `request_timeout=120` for patience. Groq is recommended for speed.
@@ -891,20 +898,32 @@ These run automatically when the backend starts:
 | **Port Scanner** | Scans localhost for open ports | Every 30 minutes |
 | **Redis Publisher** | Publishes events to Redis for cross-process distribution | Per-event *(optional)* |
 
-### Redis (Optional)
+### Redis (via docker-compose)
 
-If Redis is running, events are also published to `cyberguard:logs` channel and `cyberguard:stream` Redis Stream. If Redis is NOT running, the system works fine with in-memory queues — no data loss.
+Redis is managed via `docker-compose.yml` at the project root. It provides persistent event storage and faster retrievals.
 
 ```bash
-# Start Redis (optional)
-sudo systemctl start redis-server
+# Start Redis
+docker compose up -d
 
 # Verify
-redis-cli ping   # → PONG
+docker exec cyberguard-redis redis-cli ping   # → PONG
 
 # Subscribe to live events
-redis-cli subscribe cyberguard:logs
+docker exec cyberguard-redis redis-cli subscribe cyberguard:logs
+
+# Stop Redis
+docker compose down
 ```
+
+The `docker-compose.yml` configures:
+- **Persistent volume** (`redis-data`) — data survives container restarts
+- **Append-only file** (AOF) — durable writes
+- **256MB memory limit** with LRU eviction
+- **Health check** every 10 seconds
+- **Auto-restart** unless manually stopped
+
+If Redis is NOT running, the system works fine with in-memory queues — no data loss, just no cross-restart persistence.
 
 ---
 

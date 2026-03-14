@@ -17,7 +17,7 @@ def _build_llm():
     """Build LLM instance based on LLM_BACKEND env var (groq or ollama)."""
     backend = os.environ.get("LLM_BACKEND", "groq").strip().lower()
     if backend == "ollama":
-        model = os.environ.get("OLLAMA_MODEL", "deepseek-r1:7b").strip()
+        model = os.environ.get("OLLAMA_MODEL", "deepseek-r1:1.5b").strip()
         return LLM(
             model=f"ollama/{model}",
             base_url=os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434"),
@@ -30,7 +30,7 @@ def _build_llm():
 # Module-level so server.py can inspect it
 ACTIVE_LLM_BACKEND = os.environ.get("LLM_BACKEND", "groq").strip().lower()
 ACTIVE_LLM_MODEL = (
-    f"ollama/{os.environ.get('OLLAMA_MODEL', 'deepseek-r1:7b').strip()}"
+    f"ollama/{os.environ.get('OLLAMA_MODEL', 'deepseek-r1:1.5b').strip()}"
     if ACTIVE_LLM_BACKEND == "ollama"
     else "groq/llama-3.3-70b-versatile"
 )

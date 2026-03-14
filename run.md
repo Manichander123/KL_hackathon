@@ -41,7 +41,14 @@ npm install
 
 ## Start the Application
 
-Open **two terminals**:
+### Step 0 — Start Redis (docker-compose)
+
+```bash
+# From the project root (KLH_hackathon/)
+docker compose up -d
+```
+
+This starts Redis for real-time log persistence. The backend works without it, but Redis enables faster retrievals and cross-process event distribution.
 
 ### Terminal 1 — Backend (FastAPI on port 8000)
 
@@ -130,6 +137,7 @@ uv run python generate_chaos_logs.py
 
 - **Backend:** `Ctrl+C` in Terminal 1
 - **Frontend:** `Ctrl+C` in Terminal 2
+- **Redis:** `docker compose down` (from project root)
 
 Or find and kill by port:
 ```bash
@@ -145,7 +153,7 @@ lsof -ti :5173 | xargs kill    # stop frontend
 |---------|-------|
 | **Gmail Alerts** | Set `SMTP_ENABLED=true` + App Password in `backend/.env` (see about.md) |
 | **Local LLM (Ollama)** | Install Ollama, `ollama pull deepseek-r1:7b`, set `LLM_BACKEND=ollama` |
-| **Redis persistence** | `sudo apt install redis-server && sudo systemctl start redis-server` |
+| **Redis persistence** | `docker compose up -d` (uses docker-compose.yml at project root) |
 | **Real nmap scans** | `sudo apt install nmap` |
 
 ---
