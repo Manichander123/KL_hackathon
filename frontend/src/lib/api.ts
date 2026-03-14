@@ -2,8 +2,26 @@ export type BackendStatus = "running" | "idle";
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
 
+function getAuthToken() {
+  return localStorage.getItem("cyberguard_token");
+}
+
+function getHeaders(initHeaders?: HeadersInit) {
+  const token = getAuthToken();
+  const headers = new Headers(initHeaders);
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  return headers;
+}
+
 async function handleResponse(res: Response) {
   if (!res.ok) {
+    if (res.status === 401 && !res.url.includes("/auth/login") && !res.url.includes("/auth/signin")) {
+      localStorage.removeItem("cyberguard_token");
+      localStorage.removeItem("cyberguard_user");
+      window.location.href = "/signin";
+    }
     const text = await res.text().catch(() => "");
     throw new Error(text || `HTTP ${res.status}`);
   }
@@ -13,7 +31,7 @@ async function handleResponse(res: Response) {
 export async function runSimulation(): Promise<{ accepted: boolean }> {
   const res = await fetch(`${BASE_URL}/run-simulation`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: getHeaders({ "Content-Type": "application/json" }),
   }).then(handleResponse);
   return res.json();
 }
@@ -24,12 +42,18 @@ export async function fetchLogs(): Promise<string> {
 }
 
 export async function fetchReport(): Promise<string> {
-  const res = await fetch(`${BASE_URL}/report`, { method: "GET" }).then(handleResponse);
+  const res = await fetch(`${BASE_URL}/report`, { 
+    method: "GET",
+    headers: getHeaders()
+  }).then(handleResponse);
   return res.text();
 }
 
 export async function fetchReportRaw(): Promise<string> {
-  const res = await fetch(`${BASE_URL}/report/raw`, { method: "GET" }).then(handleResponse);
+  const res = await fetch(`${BASE_URL}/report/raw`, { 
+    method: "GET",
+    headers: getHeaders()
+  }).then(handleResponse);
   return res.text();
 }
 
@@ -43,6 +67,7 @@ export async function uploadLogs(file: File): Promise<{ accepted: boolean }> {
   form.append("file", file, file.name);
   const res = await fetch(`${BASE_URL}/upload-logs`, {
     method: "POST",
+    headers: getHeaders(),
     body: form,
   }).then(handleResponse);
   return res.json();
@@ -63,7 +88,10 @@ export interface StructuredReport {
 }
 
 export async function fetchStructuredReport(): Promise<StructuredReport> {
-  const res = await fetch(`${BASE_URL}/report/structured`, { method: "GET" }).then(handleResponse);
+  const res = await fetch(`${BASE_URL}/report/structured`, { 
+    method: "GET",
+    headers: getHeaders()
+  }).then(handleResponse);
   return res.json();
 }
 
@@ -153,6 +181,80 @@ export async function updateAllowedPorts(ports: number[]): Promise<Record<string
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ports }),
+  }).then(handleResponse);
+  return res.json();
+}
+
+// --- Auth APIs (MongoDB-backed) ---
+
+export async function signup(data: any): Promise<any> {
+  const res = await fetch(`${BASE_URL}/auth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  }).then(handleResponse);
+  return res.json();
+}
+
+export async function signin(data: any): Promise<any> {
+  const res = await fetch(`${BASE_URL}/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  }).then(handleResponse);
+  return res.json();
+}
+
+export async function authLogout(): Promise<any> {
+  const res = await fetch(`${BASE_URL}/auth/logout`, {
+    method: "POST",
+    headers: getHeaders(),
+  }).then(handleResponse);
+  return res.json();
+}
+
+export async function getMe(): Promise<any> {
+  const res = await fetch(`${BASE_URL}/auth/me`, {
+    method: "GET",
+    headers: getHeaders(),
+  }).then(handleResponse);
+  return res.json();
+}
+
+// --- Incidents API (MongoDB) ---
+
+export interface Incident {
+  id: string;
+  incident_id: string;
+  attack_type?: string | null;
+  risk_score?: number | null;
+  severity?: string | null;
+  source_ip?: string | null;
+  timestamp: string;
+  status: string;
+  agent_notes: string[];
+}
+
+export async function getIncidents(): Promise<Incident[]> {
+  const res = await fetch(`${BASE_URL}/incidents`, {
+    method: "GET",
+    headers: getHeaders(),
+  }).then(handleResponse);
+  return res.json();
+}
+
+export async function getIncidentById(incidentId: string): Promise<Incident> {
+  const res = await fetch(`${BASE_URL}/incidents/${incidentId}`, {
+    method: "GET",
+    headers: getHeaders(),
+  }).then(handleResponse);
+  return res.json();
+}
+
+export async function deleteIncident(incidentId: string): Promise<any> {
+  const res = await fetch(`${BASE_URL}/incidents/${incidentId}`, {
+    method: "DELETE",
+    headers: getHeaders(),
   }).then(handleResponse);
   return res.json();
 }

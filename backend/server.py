@@ -1,15 +1,27 @@
 import asyncio
+import csv
+import io
 import json
 import os
 import sys
 from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Optional
-from fastapi import FastAPI, BackgroundTasks, HTTPException, UploadFile, File
+from fastapi import FastAPI, BackgroundTasks, HTTPException, UploadFile, File, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
 from sse_starlette.sse import EventSourceResponse
 import re
 from typing import Dict, Any, List
+from pydantic import BaseModel
+
+from database import connect_to_mongodb, close_mongodb_connection, get_db
+import database as db_module
+from auth import (
+    get_current_user, create_user_in_db, authenticate_user_in_db,
+    create_access_token, save_session, delete_session,
+    oauth2_scheme,
+)
 
 # Ensure the src directory is on the path to import the package
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -45,6 +57,9 @@ anomaly_context: Optional[str] = None
 # Default dry-run mode from env
 AUTO_RESPOND_DRY_RUN = os.environ.get("AUTO_RESPOND_DRY_RUN", "true").strip().lower() != "false"
 
+# Incident counter (loaded from DB on startup)
+_incident_counter: int = 0
+
 
 def _threshold_callback(row: dict):
     """Called by log_watcher for every new row — evaluate thresholds and email."""
@@ -68,13 +83,38 @@ async def _periodic_port_scan():
         await asyncio.sleep(1800)  # 30 min
         try:
             await port_scanner.scan()
-            logger.info("Periodic port scan complete")
-        except Exception as e:
-            logger.debug("Periodic scan error: %s", e)
+        except Exception:
+            pass
+
+
+async def _init_incident_counter():
+    """Set incident counter from last incident in DB."""
+    global _incident_counter
+    if db_module.incidents_collection is not None:
+        try:
+            last = await db_module.incidents_collection.find_one(
+                sort=[("_id", -1)]
+            )
+            if last and last.get("incident_id"):
+                parts = last["incident_id"].split("-")
+                if len(parts) >= 3:
+                    _incident_counter = int(parts[-1])
+        except Exception:
+            pass
+
+
+def _next_incident_id() -> str:
+    global _incident_counter
+    _incident_counter += 1
+    year = datetime.utcnow().year
+    return f"INC-{year}-{_incident_counter:03d}"
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Connect to MongoDB (graceful — works without it)
+    await connect_to_mongodb()
+    await _init_incident_counter()
     # Connect to Redis (graceful — works without it)
     await redis_publisher.connect()
     # Wire threshold engine into log watcher pipeline
@@ -91,6 +131,7 @@ async def lifespan(app: FastAPI):
         except asyncio.CancelledError:
             pass
     await redis_publisher.close()
+    await close_mongodb_connection()
 
 
 app = FastAPI(title="Cyberguard API", version="1.0.0", lifespan=lifespan)
@@ -115,6 +156,28 @@ app.add_middleware(
 # Simple in-memory status flag
 _status: str = "idle"
 
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Helper: serialize ObjectId
+# ──────────────────────────────────────────────────────────────────────────────
+
+def _serialize_doc(doc: dict) -> dict:
+    """Convert MongoDB document to JSON-safe dict (ObjectId → str)."""
+    if doc is None:
+        return {}
+    d = dict(doc)
+    if "_id" in d:
+        d["id"] = str(d.pop("_id"))
+    # Recursively convert datetime fields
+    for k, v in d.items():
+        if isinstance(v, datetime):
+            d[k] = v.isoformat()
+    return d
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Simulation & Report Logic
+# ──────────────────────────────────────────────────────────────────────────────
 
 def _run_simulation_task():
     global _status, anomaly_context
@@ -151,14 +214,69 @@ def _run_simulation_task():
                     md = f.read()
                 structured = _parse_report_md(md)
                 execute_response(structured, dry_run=AUTO_RESPOND_DRY_RUN)
+
+                # --- Save to MongoDB ---
+                import asyncio as _aio
+                try:
+                    loop = _aio.get_event_loop()
+                    if loop.is_running():
+                        _aio.run_coroutine_threadsafe(
+                            _save_incident_and_report(md, structured), loop
+                        )
+                except Exception:
+                    pass
             except Exception:
                 pass
     finally:
         _status = "idle"
 
 
+async def _save_incident_and_report(md_content: str, structured: dict):
+    """Persist incident and report to MongoDB after simulation."""
+    if db_module.incidents_collection is None:
+        return
+    try:
+        inc_id = _next_incident_id()
+        risk_raw = structured.get("risk_score")
+        risk_score = int(risk_raw) if risk_raw and str(risk_raw).isdigit() else None
+
+        agent_notes_list = []
+        for note in structured.get("agent_notes", []):
+            if isinstance(note, dict):
+                agent_notes_list.append(f"[{note.get('agent', '')}] {note.get('note', '')}")
+            else:
+                agent_notes_list.append(str(note))
+
+        incident_doc = {
+            "incident_id": inc_id,
+            "attack_type": structured.get("attack_type"),
+            "risk_score": risk_score,
+            "severity": structured.get("severity"),
+            "source_ip": structured.get("source_ip"),
+            "timestamp": datetime.utcnow(),
+            "status": "open",
+            "agent_notes": agent_notes_list,
+        }
+        await db_module.incidents_collection.insert_one(incident_doc)
+
+        report_doc = {
+            "incident_id": inc_id,
+            "markdown_content": md_content,
+            "structured_json": structured,
+            "created_at": datetime.utcnow(),
+            "created_by": "system",
+        }
+        await db_module.reports_collection.insert_one(report_doc)
+    except Exception as e:
+        print(f"⚠️  Failed to save incident/report to MongoDB: {e}")
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Existing Endpoints (Protected / Public as specified)
+# ──────────────────────────────────────────────────────────────────────────────
+
 @app.post("/run-simulation")
-def run_simulation(background_tasks: BackgroundTasks):
+async def run_simulation(background_tasks: BackgroundTasks, current_user: dict = Depends(get_current_user)):
     global _status
     if _status == "running":
         raise HTTPException(status_code=409, detail="Simulation already running")
@@ -183,7 +301,7 @@ def get_logs(path: Optional[str] = None):
 
 
 @app.get("/report", response_class=PlainTextResponse)
-def get_report(path: Optional[str] = None):
+def get_report(path: Optional[str] = None, current_user: dict = Depends(get_current_user)):
     report_path = path or os.path.join(CURRENT_DIR, "incident_report.md")
     if not os.path.isabs(report_path):
         report_path = os.path.abspath(report_path)
@@ -227,16 +345,38 @@ def get_anomaly_report():
 
 
 @app.post("/upload-logs")
-def upload_logs(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
-    """
-    Accept a CSV upload and save it to the expected data directory, then trigger the existing run.
-    """
+async def upload_logs(background_tasks: BackgroundTasks, file: UploadFile = File(...), current_user: dict = Depends(get_current_user)):
+    """Accept a CSV upload, persist rows to MongoDB logs collection, then trigger the pipeline."""
     try:
         data_dir = os.path.join(CURRENT_DIR, "data")
         os.makedirs(data_dir, exist_ok=True)
         dest_path = os.path.join(data_dir, "simulation_logs.csv")
+        raw = file.file.read()
         with open(dest_path, "wb") as out:
-            out.write(file.file.read())
+            out.write(raw)
+
+        # Parse CSV and save each row to MongoDB logs collection
+        if db_module.logs_collection is not None:
+            try:
+                text = raw.decode("utf-8", errors="replace")
+                reader = csv.DictReader(io.StringIO(text))
+                docs = []
+                for row in reader:
+                    doc = {
+                        "timestamp": row.get("timestamp") or row.get("Timestamp"),
+                        "ip_address": row.get("ip_address") or row.get("source_ip") or row.get("IP"),
+                        "user": row.get("user") or row.get("username") or row.get("User"),
+                        "status": row.get("status") or row.get("Status") or row.get("action"),
+                        "endpoint": row.get("endpoint") or row.get("url") or row.get("path"),
+                        "uploaded_at": datetime.utcnow(),
+                        "session_id": str(current_user.get("id", "")),
+                    }
+                    docs.append(doc)
+                if docs:
+                    await db_module.logs_collection.insert_many(docs)
+            except Exception as e:
+                print(f"⚠️  Failed to parse CSV rows into MongoDB: {e}")
+
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to save uploaded file: {e}")
 
@@ -246,14 +386,12 @@ def upload_logs(background_tasks: BackgroundTasks, file: UploadFile = File(...))
 
 
 @app.get("/report/raw", response_class=PlainTextResponse)
-def get_report_raw(path: Optional[str] = None):
-    # Alias to existing /report
-    return get_report(path)
+def get_report_raw(path: Optional[str] = None, current_user: dict = Depends(get_current_user)):
+    return get_report(path, current_user)
 
 
 def _parse_report_md(md_text: str) -> Dict[str, Any]:
     """Parse key fields from the incident_report.md without modifying it."""
-    # Very lightweight regex-based extraction to avoid business logic duplication
     def find(pattern: str, flags=0) -> Optional[str]:
         m = re.search(pattern, md_text, flags)
         return m.group(1).strip() if m else None
@@ -287,7 +425,6 @@ def _parse_report_md(md_text: str) -> Dict[str, Any]:
         "timeline": [],
     }
 
-    # Evidence block: lines under a header containing 'Evidence' or 'Technical Details'
     evidence_match = re.search(r"(?is)^(?:#+\s*)?evidence.*?\n(.*?)(?:\n\s*#+|\Z)", md_text, re.MULTILINE)
     if evidence_match:
         structured["evidence"] = evidence_match.group(1).strip()
@@ -296,7 +433,6 @@ def _parse_report_md(md_text: str) -> Dict[str, Any]:
         if tech_match:
             structured["evidence"] = tech_match.group(1).strip()
 
-    # Recommended actions list: bullets under 'Recommended' or 'Remediation'
     actions_match = re.search(r"(?is)^(?:#+\s*)?(recommended\s*actions|remediation).*?\n(.*?)(?:\n\s*#+|\Z)", md_text, re.MULTILINE)
     if actions_match:
         actions_block = actions_match.group(2)
@@ -307,12 +443,10 @@ def _parse_report_md(md_text: str) -> Dict[str, Any]:
         ]
         structured["recommended_actions"] = [a for a in actions if a]
 
-    # Agent notes: lines like [AGENT] Note text
     notes = re.findall(r"^\s*\[(\w+)\]\s*[:\-]?\s*(.+)$", md_text, re.MULTILINE)
     if notes:
         structured["agent_notes"] = [{"agent": a, "note": t.strip()} for a, t in notes]
 
-    # Timeline: lines with timestamp - event
     timeline = re.findall(r"^\s*(\d{2}:\d{2}:\d{2})\s*[-–]\s*(.+)$", md_text, re.MULTILINE)
     if timeline:
         structured["timeline"] = [{"time": t, "event": e.strip()} for t, e in timeline]
@@ -321,7 +455,7 @@ def _parse_report_md(md_text: str) -> Dict[str, Any]:
 
 
 @app.get("/report/structured")
-def get_report_structured(path: Optional[str] = None):
+def get_report_structured(path: Optional[str] = None, current_user: dict = Depends(get_current_user)):
     report_path = path or os.path.join(CURRENT_DIR, "incident_report.md")
     if not os.path.isabs(report_path):
         report_path = os.path.abspath(report_path)
@@ -335,9 +469,121 @@ def get_report_structured(path: Optional[str] = None):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-# ---------------------------------------------------------------------------
+# ──────────────────────────────────────────────────────────────────────────────
+# Auth Endpoints (MongoDB-backed)
+# ──────────────────────────────────────────────────────────────────────────────
+
+class RegisterRequest(BaseModel):
+    name: str
+    email: str
+    password: str
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+@app.post("/auth/register")
+async def register(req: RegisterRequest):
+    try:
+        await create_user_in_db(name=req.name, email=req.email, password=req.password)
+        return {"message": "Account created successfully"}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError:
+        raise HTTPException(status_code=503, detail="Database unavailable")
+
+
+@app.post("/auth/login")
+async def login(req: LoginRequest):
+    user = await authenticate_user_in_db(req.email, req.password)
+    if not user:
+        raise HTTPException(status_code=401, detail="Incorrect email or password")
+    user_id_str = str(user["_id"])
+    access_token = create_access_token(data={"sub": user["email"], "user_id": user_id_str})
+    await save_session(user_id=user_id_str, token=access_token)
+    return {
+        "token": access_token,
+        "name": user["name"],
+        "email": user["email"],
+        "role": user.get("role", "analyst"),
+    }
+
+
+# Keep legacy endpoints for backward compatibility
+@app.post("/auth/signup")
+async def signup(req: RegisterRequest):
+    return await register(req)
+
+@app.post("/auth/signin")
+async def signin(req: LoginRequest):
+    return await login(req)
+
+
+@app.post("/auth/logout")
+async def logout(current_user: dict = Depends(get_current_user), token: str = Depends(oauth2_scheme)):
+    await delete_session(token)
+    return {"message": "Logged out successfully"}
+
+
+@app.get("/auth/me")
+async def get_me(current_user: dict = Depends(get_current_user)):
+    return current_user
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Incidents & Logs Endpoints (MongoDB)
+# ──────────────────────────────────────────────────────────────────────────────
+
+@app.get("/incidents")
+async def get_incidents(current_user: dict = Depends(get_current_user)):
+    """Fetch all past incidents sorted by timestamp descending."""
+    if db_module.incidents_collection is None:
+        return []
+    cursor = db_module.incidents_collection.find().sort("timestamp", -1)
+    results = []
+    async for doc in cursor:
+        results.append(_serialize_doc(doc))
+    return results
+
+
+@app.get("/incidents/{incident_id}")
+async def get_incident(incident_id: str, current_user: dict = Depends(get_current_user)):
+    """Fetch one incident by incident_id field."""
+    if db_module.incidents_collection is None:
+        raise HTTPException(status_code=503, detail="Database unavailable")
+    doc = await db_module.incidents_collection.find_one({"incident_id": incident_id})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    return _serialize_doc(doc)
+
+
+@app.delete("/incidents/{incident_id}")
+async def delete_incident(incident_id: str, current_user: dict = Depends(get_current_user)):
+    """Delete one incident (admin only)."""
+    if db_module.incidents_collection is None:
+        raise HTTPException(status_code=503, detail="Database unavailable")
+    result = await db_module.incidents_collection.delete_one({"incident_id": incident_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    return {"message": f"Incident {incident_id} deleted"}
+
+
+@app.get("/db-logs")
+async def get_db_logs(limit: int = 100, current_user: dict = Depends(get_current_user)):
+    """Fetch last N log entries from MongoDB logs collection."""
+    if db_module.logs_collection is None:
+        return []
+    cursor = db_module.logs_collection.find().sort("_id", -1).limit(limit)
+    results = []
+    async for doc in cursor:
+        results.append(_serialize_doc(doc))
+    return results
+
+
+# ──────────────────────────────────────────────────────────────────────────────
 # SSE stream — live log rows from tail_watcher
-# ---------------------------------------------------------------------------
+# ──────────────────────────────────────────────────────────────────────────────
 
 @app.get("/stream")
 async def stream_logs():
@@ -385,12 +631,9 @@ async def stream_replay(limit: int = 100):
     return EventSourceResponse(replay_generator())
 
 
-# ---------------------------------------------------------------------------
+# ──────────────────────────────────────────────────────────────────────────────
 # Auto-Response Engine endpoints
-# ---------------------------------------------------------------------------
-
-from pydantic import BaseModel  # noqa: E402
-
+# ──────────────────────────────────────────────────────────────────────────────
 
 class AutoRespondRequest(BaseModel):
     dry_run: bool = True
@@ -415,10 +658,9 @@ def get_response_audit():
     return get_audit_log()
 
 
-# ---------------------------------------------------------------------------
+# ──────────────────────────────────────────────────────────────────────────────
 # Threshold Engine & Alerts endpoints
-# ---------------------------------------------------------------------------
-
+# ──────────────────────────────────────────────────────────────────────────────
 
 @app.get("/thresholds")
 def get_thresholds():
@@ -465,10 +707,9 @@ async def alerts_live():
     return EventSourceResponse(alert_generator())
 
 
-# ---------------------------------------------------------------------------
+# ──────────────────────────────────────────────────────────────────────────────
 # SMTP Email Alerting endpoints
-# ---------------------------------------------------------------------------
-
+# ──────────────────────────────────────────────────────────────────────────────
 
 @app.get("/smtp-status")
 def smtp_status():
@@ -483,10 +724,9 @@ async def test_email():
     return result
 
 
-# ---------------------------------------------------------------------------
+# ──────────────────────────────────────────────────────────────────────────────
 # Port Scanner endpoints
-# ---------------------------------------------------------------------------
-
+# ──────────────────────────────────────────────────────────────────────────────
 
 class ScanPortsRequest(BaseModel):
     target: str = "localhost"

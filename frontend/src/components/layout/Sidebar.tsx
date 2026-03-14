@@ -9,9 +9,12 @@ import {
   ChevronRight,
   Home,
   Radio,
+  LogOut,
+  History,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useState } from "react";
+import { useAuth } from "@/context/AuthContext";
 
 const navItems = [
   { to: "/", icon: Home, label: "Home" },
@@ -19,11 +22,13 @@ const navItems = [
   { to: "/monitor", icon: Radio, label: "Live Monitor" },
   { to: "/investigation", icon: Search, label: "Investigation" },
   { to: "/report", icon: FileText, label: "Reports" },
+  { to: "/history", icon: History, label: "History" },
   { to: "/about", icon: Info, label: "Architecture" },
 ];
 
 export function Sidebar() {
   const [collapsed, setCollapsed] = useState(false);
+  const { logout } = useAuth();
 
   return (
     <aside
@@ -82,8 +87,8 @@ export function Sidebar() {
       >
         <div
           className={cn(
-            "flex items-center gap-3 p-3 rounded-lg bg-sidebar-accent/50",
-            collapsed && "justify-center p-2"
+            "flex items-center gap-3 p-3 rounded-lg bg-sidebar-accent/50 mb-3",
+            collapsed && "justify-center p-2 mb-2"
           )}
         >
           <div className="relative">
@@ -101,6 +106,18 @@ export function Sidebar() {
             </div>
           )}
         </div>
+        
+        <button
+          onClick={logout}
+          className={cn(
+            "w-full flex items-center gap-3 p-3 rounded-lg text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-colors",
+            collapsed && "justify-center p-2"
+          )}
+          title="Logout"
+        >
+          <LogOut className="w-5 h-5 flex-shrink-0" />
+          {!collapsed && <span className="text-sm font-medium">Logout</span>}
+        </button>
       </div>
     </aside>
   );

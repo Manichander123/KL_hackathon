@@ -278,6 +278,22 @@ export default function Home() {
       ══════════════════════════════════════════════ */}
             <section className="relative min-h-screen flex flex-col items-center justify-center text-center overflow-hidden">
 
+                {/* ── Auth Buttons ── */}
+                <div className="absolute top-6 right-8 z-50 flex items-center gap-3">
+                    <button
+                        onClick={() => navigate("/signin")}
+                        className="px-5 py-2 rounded-lg border border-cyan-500 text-white text-sm transition-all duration-200 hover:bg-cyan-500 hover:text-[#0d0d1a]"
+                    >
+                        Sign In
+                    </button>
+                    <button
+                        onClick={() => navigate("/signup")}
+                        className="px-5 py-2 rounded-lg bg-cyan-500 text-[#0d0d1a] font-semibold text-sm transition-all duration-200 hover:bg-cyan-400"
+                    >
+                        Sign Up
+                    </button>
+                </div>
+
                 {/* Video Background */}
                 <video
                     ref={videoRef}
