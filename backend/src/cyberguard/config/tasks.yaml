@@ -89,25 +89,42 @@ medic_task:
 
 scribe_task:
   description: >
-    Generate a **Board-Level Cybersecurity Incident Report**. 
+    Generate a **Board-Level Cybersecurity Incident Report**.
     The tone must be authoritative, forensic, and concise (BLUF - Bottom Line Up Front).
     
     REQUIRED SECTIONS:
-    1. **Executive Summary**: A high-level overview for non-technical stakeholders (CISO/CEO).
+    1. **Executive Summary**: A high-level overview for non-technical stakeholders.
     2. **Cyber Kill Chain Analysis** (The Forensic Timeline):
        - **Phase 1: Reconnaissance** (Detail the scanning activity & timestamps).
        - **Phase 2: Weaponization & Delivery** (Detail the Brute Force/Distraction).
        - **Phase 3: Exploitation & Actions on Objectives** (Detail the SQL Injection & Payloads).
-    3. **Indicators of Compromise (IOCs)**: A clean list/table of the malicious IPs and their roles.
+    3. **Indicators of Compromise (IOCs)**: A clean list of malicious IPs and their roles.
     4. **Risk Quantification**: The Risk Score (0-100) and justification.
-    5. **Containment & Remediation**: The exact 'iptables' commands to execute.
+    5. **Containment & Remediation**: The exact iptables commands to execute.
     
-    CRITICAL: Use the CURRENT DATE (February 2026). 
-    CRITICAL: Cite specific timestamps for every phase of the Kill Chain.
+    CRITICAL FORMATTING RULES FOR AUTOMATED PARSING:
+    These fields MUST appear as plain text on their own dedicated lines with NO markdown bold formatting around the label:
+    Attack Type: SQL Injection, Brute Force, Web Scanning
+    Risk Score: 100
+    Severity: CRITICAL
+    Source IP: 45.33.22.11
     
-    IMPORTANT: The report must include the keywords 'Risk Score:', 'Severity:', and 'Attack Type:' formatted clearly so they can be parsed by automated systems.
+    Do NOT write:
+    **Risk Score:** 100
+    **Severity:** CRITICAL
+    
+    DO write:
+    Risk Score: 100
+    Severity: CRITICAL
+    
+    CRITICAL: Cite specific timestamps for every phase.
+    CRITICAL: Use current date.
   expected_output: >
-    A top-tier "Forensic Incident Report" formatted in Markdown. 
-    It must include a clear "Kill Chain" breakdown, distinct "Phase" headers, and actionable "Indicators of Compromise."
-    Must contain key metrics: Risk Score, Severity, and Attack Type.
+    A top-tier Forensic Incident Report in Markdown format.
+    Must contain these exact plain text fields on their own lines:
+    Attack Type: [value]
+    Risk Score: [number]
+    Severity: [CRITICAL/HIGH/MEDIUM/LOW]
+    Source IP: [IP address]
   agent: scribe_agent
+  output_file: incident_report.md

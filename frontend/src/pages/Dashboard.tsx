@@ -73,17 +73,33 @@ export default function Dashboard() {
     let mounted = true;
     fetchStructuredReport()
       .then((data) => {
+        console.log('fetchStructuredReport response:', data)
+        console.log('risk_score from report:', data.risk_score)
+        console.log('severity from report:', data.severity)
+        console.log('attack_type from report:', data.attack_type)
         if (mounted) setStructured(data && Object.keys(data).length > 0 ? data : null);
+        console.log('=== structured report state updated ===')
+        console.log('risk_score:', data?.risk_score, typeof data?.risk_score)
+        console.log('severity:', data?.severity)
+        console.log('will show incident card:', !!data?.risk_score)
       })
-      .catch(() => {});
+      .catch((e) => {
+        console.error("fetchStructuredReport error:", e);
+      });
 
     const id = setInterval(() => {
       if (status !== "idle") return;
       fetchStructuredReport()
         .then((data) => {
-          if (mounted) setStructured(data);
+          console.log('fetchStructuredReport response in interval:', data)
+          if (mounted) setStructured(data && Object.keys(data).length > 0 ? data : null);
+          console.log('=== structured report state updated (interval) ===')
+          console.log('risk_score:', data?.risk_score, typeof data?.risk_score)
+          console.log('will show incident card:', !!data?.risk_score)
         })
-        .catch(() => {});
+        .catch((e) => {
+          console.error("fetchStructuredReport interval error:", e);
+        });
     }, 5000);
     return () => {
       mounted = false;

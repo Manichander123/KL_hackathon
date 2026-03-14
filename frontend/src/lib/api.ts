@@ -35,6 +35,13 @@ function getHeaders(initHeaders?: HeadersInit) {
 }
 
 async function handleResponse(res: Response) {
+  const urlObj = new URL(res.url);
+  const endpoint = urlObj.pathname;
+  console.log(`API ${endpoint} status: ${res.status}`);
+  if (res.status === 401) {
+    console.error('401 Unauthorized on:', endpoint);
+  }
+
   if (!res.ok) {
     if (res.status === 401 && !res.url.includes("/auth/login") && !res.url.includes("/auth/signin")) {
       localStorage.removeItem("cyberguard_token");
@@ -56,7 +63,10 @@ export async function runSimulation(): Promise<{ accepted: boolean }> {
 }
 
 export async function fetchLogs(): Promise<string> {
-  const res = await fetch(`${BASE_URL}/logs`, { method: "GET" }).then(handleResponse);
+  const res = await fetch(`${BASE_URL}/logs`, { 
+    method: "GET",
+    headers: getHeaders()
+  }).then(handleResponse);
   return res.text();
 }
 
@@ -69,15 +79,38 @@ export async function fetchReport(): Promise<string> {
 }
 
 export async function fetchReportRaw(): Promise<string> {
-  const res = await fetch(`${BASE_URL}/report/raw`, { 
-    method: "GET",
-    headers: getHeaders()
-  }).then(handleResponse);
-  return res.text();
+  console.log('=== fetchReportRaw called ===');
+  try {
+    const res = await fetch(`${BASE_URL}/report/raw`, { 
+      method: "GET",
+      headers: getHeaders()
+    });
+    console.log('=== fetchReportRaw status:', res.status);
+    if (res.status === 401) {
+      localStorage.removeItem("cyberguard_token");
+      localStorage.removeItem("cyberguard_user");
+      window.location.href = "/signin";
+      return '';
+    }
+    if (!res.ok) {
+      console.error('=== fetchReportRaw failed:', res.status);
+      return '';
+    }
+    const text = await res.text();
+    console.log('=== fetchReportRaw length:', text.length);
+    console.log('=== fetchReportRaw first 100 chars:', text.substring(0, 100));
+    return text;
+  } catch (err) {
+    console.error('=== fetchReportRaw error:', err);
+    return '';
+  }
 }
 
 export async function fetchStatus(): Promise<StatusResponse> {
-  const res = await fetch(`${BASE_URL}/status`, { method: "GET" }).then(handleResponse);
+  const res = await fetch(`${BASE_URL}/status`, { 
+    method: "GET",
+    headers: getHeaders()
+  }).then(handleResponse);
   return res.json();
 }
 
@@ -107,11 +140,16 @@ export interface StructuredReport {
 }
 
 export async function fetchStructuredReport(): Promise<StructuredReport> {
-  const res = await fetch(`${BASE_URL}/report/structured`, { 
+  console.log('=== fetchStructuredReport called ===')
+  const response = await fetch(`${BASE_URL}/report/structured`, { 
     method: "GET",
     headers: getHeaders()
   }).then(handleResponse);
-  return res.json();
+  
+  console.log('=== response status:', response.status ?? 200)
+  const data = await response.json();
+  console.log('=== raw response data:', JSON.stringify(data))
+  return data;
 }
 
 // --- New API functions (Task 5) ---
@@ -123,7 +161,10 @@ export interface LlmStatus {
 }
 
 export async function getLlmStatus(): Promise<LlmStatus> {
-  const res = await fetch(`${BASE_URL}/llm-status`, { method: "GET" }).then(handleResponse);
+  const res = await fetch(`${BASE_URL}/llm-status`, { 
+    method: "GET",
+    headers: getHeaders()
+  }).then(handleResponse);
   return res.json();
 }
 
@@ -133,14 +174,17 @@ export interface AnomalyReport {
 }
 
 export async function getAnomalyReport(): Promise<AnomalyReport> {
-  const res = await fetch(`${BASE_URL}/anomaly-report`, { method: "GET" }).then(handleResponse);
+  const res = await fetch(`${BASE_URL}/anomaly-report`, { 
+    method: "GET",
+    headers: getHeaders()
+  }).then(handleResponse);
   return res.json();
 }
 
 export async function postAutoRespond(dryRun: boolean): Promise<{ actions: unknown[] }> {
   const res = await fetch(`${BASE_URL}/auto-respond`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: getHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ dry_run: dryRun }),
   }).then(handleResponse);
   return res.json();
@@ -176,12 +220,18 @@ export async function getAlerts(limit: number = 500): Promise<unknown[]> {
 }
 
 export async function getSmtpStatus(): Promise<{ enabled: boolean; configured: boolean; last_sent: string | null }> {
-  const res = await fetch(`${BASE_URL}/smtp-status`, { method: "GET" }).then(handleResponse);
+  const res = await fetch(`${BASE_URL}/smtp-status`, { 
+    method: "GET",
+    headers: getHeaders()
+  }).then(handleResponse);
   return res.json();
 }
 
 export async function postTestEmail(): Promise<{ success: boolean; error: string }> {
-  const res = await fetch(`${BASE_URL}/test-email`, { method: "POST" }).then(handleResponse);
+  const res = await fetch(`${BASE_URL}/test-email`, { 
+    method: "POST",
+    headers: getHeaders()
+  }).then(handleResponse);
   return res.json();
 }
 

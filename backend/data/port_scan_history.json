@@ -115,5 +115,200 @@
     "mock_data": true,
     "error": "nmap not found",
     "install": "sudo apt install nmap"
+  },
+  {
+    "target": "localhost",
+    "timestamp": "2026-03-14T14:24:31.957959",
+    "scan_time": "0.0s",
+    "open_ports": [
+      {
+        "port": 22,
+        "protocol": "tcp",
+        "state": "open",
+        "service": "ssh",
+        "version": "OpenSSH 8.9"
+      },
+      {
+        "port": 80,
+        "protocol": "tcp",
+        "state": "open",
+        "service": "http",
+        "version": "nginx 1.18"
+      },
+      {
+        "port": 8000,
+        "protocol": "tcp",
+        "state": "open",
+        "service": "http-alt",
+        "version": "uvicorn"
+      }
+    ],
+    "unexpected_ports": [],
+    "allowed_ports": [
+      22,
+      80,
+      443,
+      5173,
+      8000
+    ],
+    "mock_data": true,
+    "error": "nmap not found",
+    "install": "sudo apt install nmap"
+  },
+  {
+    "target": "localhost",
+    "timestamp": "2026-03-14T15:09:34.478465",
+    "scan_time": "0.0s",
+    "open_ports": [
+      {
+        "port": 22,
+        "protocol": "tcp",
+        "state": "open",
+        "service": "ssh",
+        "version": "OpenSSH 8.9"
+      },
+      {
+        "port": 80,
+        "protocol": "tcp",
+        "state": "open",
+        "service": "http",
+        "version": "nginx 1.18"
+      },
+      {
+        "port": 8000,
+        "protocol": "tcp",
+        "state": "open",
+        "service": "http-alt",
+        "version": "uvicorn"
+      }
+    ],
+    "unexpected_ports": [],
+    "allowed_ports": [
+      22,
+      80,
+      443,
+      5173,
+      8000
+    ],
+    "mock_data": true,
+    "error": "nmap not found",
+    "install": "sudo apt install nmap"
+  },
+  {
+    "target": "localhost",
+    "timestamp": "2026-03-14T15:29:24.405307",
+    "scan_time": "0.0s",
+    "open_ports": [
+      {
+        "port": 22,
+        "protocol": "tcp",
+        "state": "open",
+        "service": "ssh",
+        "version": "OpenSSH 8.9"
+      },
+      {
+        "port": 80,
+        "protocol": "tcp",
+        "state": "open",
+        "service": "http",
+        "version": "nginx 1.18"
+      },
+      {
+        "port": 8000,
+        "protocol": "tcp",
+        "state": "open",
+        "service": "http-alt",
+        "version": "uvicorn"
+      }
+    ],
+    "unexpected_ports": [],
+    "allowed_ports": [
+      22,
+      80,
+      443,
+      5173,
+      8000
+    ],
+    "mock_data": true,
+    "error": "nmap not found",
+    "install": "sudo apt install nmap"
+  },
+  {
+    "target": "localhost",
+    "timestamp": "2026-03-14T15:29:25.910723",
+    "scan_time": "0.0s",
+    "open_ports": [
+      {
+        "port": 22,
+        "protocol": "tcp",
+        "state": "open",
+        "service": "ssh",
+        "version": "OpenSSH 8.9"
+      },
+      {
+        "port": 80,
+        "protocol": "tcp",
+        "state": "open",
+        "service": "http",
+        "version": "nginx 1.18"
+      },
+      {
+        "port": 8000,
+        "protocol": "tcp",
+        "state": "open",
+        "service": "http-alt",
+        "version": "uvicorn"
+      }
+    ],
+    "unexpected_ports": [],
+    "allowed_ports": [
+      22,
+      80,
+      443,
+      5173,
+      8000
+    ],
+    "mock_data": true,
+    "error": "nmap not found",
+    "install": "sudo apt install nmap"
+  },
+  {
+    "target": "localhost",
+    "timestamp": "2026-03-14T15:39:34.712846",
+    "scan_time": "0.0s",
+    "open_ports": [
+      {
+        "port": 22,
+        "protocol": "tcp",
+        "state": "open",
+        "service": "ssh",
+        "version": "OpenSSH 8.9"
+      },
+      {
+        "port": 80,
+        "protocol": "tcp",
+        "state": "open",
+        "service": "http",
+        "version": "nginx 1.18"
+      },
+      {
+        "port": 8000,
+        "protocol": "tcp",
+        "state": "open",
+        "service": "http-alt",
+        "version": "uvicorn"
+      }
+    ],
+    "unexpected_ports": [],
+    "allowed_ports": [
+      22,
+      80,
+      443,
+      5173,
+      8000
+    ],
+    "mock_data": true,
+    "error": "nmap not found",
+    "install": "sudo apt install nmap"
   }
 ]

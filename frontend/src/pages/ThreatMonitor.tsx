@@ -9,6 +9,9 @@ import {
   getScanHistory,
   postScanPorts,
 } from "@/lib/api";
+import * as XLSX from 'xlsx';
+import { FileSpreadsheet } from "lucide-react";
+import { toast } from "sonner";
 
 // ---------- Status colour helpers ----------
 
@@ -123,6 +126,10 @@ export default function ThreatMonitor() {
   }, []);
 
   const handleExportAlerts = useCallback(() => {
+    if (alertHistory.length === 0) {
+      toast.error("No alerts to export");
+      return;
+    }
     const csv = "id,timestamp,severity,ip_address,threshold_name,description\n" +
       alertHistory.map((a) => `${a.id},${a.timestamp},${a.severity},${a.ip_address},${a.threshold_name},"${a.description}"`).join("\n");
     const blob = new Blob([csv], { type: "text/csv" });
@@ -132,6 +139,84 @@ export default function ThreatMonitor() {
     link.download = "cyberguard_alerts.csv";
     link.click();
     URL.revokeObjectURL(url);
+  }, [alertHistory]);
+
+  const exportToExcel = useCallback(() => {
+    if (alertHistory.length === 0) {
+      toast.error("No alerts to export");
+      return;
+    }
+
+    // map alert data to rows
+    const rows = alertHistory.map(alert => ({
+      Time: alert.timestamp,
+      Source: alert.threshold_name,
+      'IP Address': alert.ip_address,
+      User: "—", // Field not in LiveAlert but requested
+      Status: alert.description,
+      Endpoint: "—", // Field not in LiveAlert but requested
+      Count: alert.current_value,
+      Severity: alert.severity
+    }));
+
+    // create worksheet
+    const worksheet = XLSX.utils.json_to_sheet(rows);
+
+    // set column widths
+    worksheet['!cols'] = [
+      { wch: 25 }, // Time
+      { wch: 20 }, // Source
+      { wch: 18 }, // IP Address
+      { wch: 12 }, // User
+      { wch: 40 }, // Status/Description
+      { wch: 15 }, // Endpoint
+      { wch: 8  }, // Count
+      { wch: 12 }, // Severity
+    ];
+
+    // Note: Standard xlsx (community) does not support cell styling and colors.
+    // However, the requested properties are added here in case a compatible 
+    // styled build is used or if the user intends to switch to Pro/Styled fork.
+    
+    // Header styling logic (mocked structure)
+    const range = XLSX.utils.decode_range(worksheet['!ref'] || 'A1');
+    for (let C = range.s.c; C <= range.e.c; ++C) {
+      const addr = XLSX.utils.encode_cell({ r: range.s.r, c: C });
+      if (!worksheet[addr]) continue;
+      worksheet[addr].s = {
+        font: { bold: true, color: { rgb: "FFFFFF" } },
+        fill: { fgColor: { rgb: "1E3A5F" } },
+        alignment: { horizontal: "center" }
+      };
+    }
+
+    // Row styling logic based on severity
+    for (let R = range.s.r + 1; R <= range.e.r; ++R) {
+      const severityCell = worksheet[XLSX.utils.encode_cell({ r: R, c: 7 })]; // Severity is col 7
+      if (!severityCell) continue;
+      
+      let color = "";
+      if (severityCell.v === "CRITICAL") color = "FEE2E2";
+      else if (severityCell.v === "HIGH") color = "FFEDD5";
+      else if (severityCell.v === "MEDIUM") color = "FEF9C3";
+      else if (severityCell.v === "LOW") color = "DCFCE7";
+
+      if (color) {
+        for (let C = range.s.c; C <= range.e.c; ++C) {
+          const addr = XLSX.utils.encode_cell({ r: R, c: C });
+          if (!worksheet[addr]) continue;
+          worksheet[addr].s = { fill: { fgColor: { rgb: color } } };
+        }
+      }
+    }
+
+    // create workbook
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Alert History');
+
+    // download file
+    const today = new Date().toISOString().split('T')[0];
+    XLSX.writeFile(workbook, `cyberguard_alerts_${today}.xlsx`);
   }, [alertHistory]);
 
   const filteredAlerts = alertFilter === "ALL" ? alertHistory : alertHistory.filter((a) => a.severity === alertFilter);
@@ -343,13 +428,21 @@ export default function ThreatMonitor() {
               <p className="text-xs py-4 text-center" style={{ color: "#484f58" }}>No alerts yet</p>
             )}
           </div>
-          <div className="px-4 pb-3">
+          <div className="px-4 pb-3 flex gap-2">
             <button
               onClick={handleExportAlerts}
-              className="text-xs px-2 py-1 rounded border"
+              className="text-xs px-2 py-1 rounded border flex items-center gap-1.5 transition-colors hover:bg-white/5"
               style={{ borderColor: "#30363d", color: "#8b949e" }}
             >
               Export CSV
+            </button>
+            <button
+              onClick={exportToExcel}
+              className="text-xs px-2 py-1 rounded border flex items-center gap-1.5 transition-all duration-200 hover:brightness-110"
+              style={{ background: "#16a34a", borderColor: "#15803d", color: "#fff" }}
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              Export Excel
             </button>
           </div>
         </div>

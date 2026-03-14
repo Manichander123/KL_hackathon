@@ -46,9 +46,10 @@ class Cyberguard:
     # Use the flagship Llama 3.3 model
     MODEL_NAME = "groq/llama-3.3-70b-versatile"
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._llm = _build_llm()
+    # Evaluate the LLM connection at class level instead of inside __init__
+    # This prevents TypeError: super(type, obj): obj must be an instance or subtype of type 
+    # since @CrewBase handles instantiation directly in newer versions.
+    _llm = _build_llm()
 
     # --- AGENTS ---
 
@@ -57,6 +58,7 @@ class Cyberguard:
         return Agent(
             config=self.agents_config['sentry_agent'],
             llm=self._llm,
+
             verbose=True,
             allow_delegation=False, # Sentry works alone
             tools=[analyze_log_anomalies],
@@ -83,7 +85,7 @@ class Cyberguard:
             # CRITICAL FIX: Disable delegation to save 2000+ tokens
             allow_delegation=False, 
             tools=[build_attack_timeline],
-            system_template="You are a Forensic Detective. Use 'build_attack_timeline' on 'data/simulation_logs.csv'."
+            system_template="You are a Forensic Detective. Use 'build_attack_timeline' on the simulation logs file."
         )
 
     @agent
@@ -149,7 +151,7 @@ class Cyberguard:
     def scribe_task(self) -> Task:
         return Task(
             config=self.tasks_config['scribe_task'],
-            output_file='incident_report.md' # Maintained for server.py compatibility
+            output_file=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'incident_report.md') # Maintained for server.py compatibility
         )
 
     # --- CREW ---

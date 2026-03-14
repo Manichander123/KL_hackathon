@@ -35,6 +35,7 @@ from log_watcher import (  # noqa: E402
     start_watcher, subscribe, unsubscribe,
     subscribe_alerts, unsubscribe_alerts,
     replay_buffer, set_on_new_row, broadcast_alert, set_session_active as set_log_session_active,
+    lock_csv, unlock_csv
 )
 
 from tail_watcher import start_watcher as _legacy_start_watcher  # noqa: E402  # keep import for compat
@@ -216,7 +217,7 @@ async def _run_simulation_task():
         set_log_session_active(True)
         _current_incident_md = None
         _current_structured_report = None
-        print("Starting CrewAI pipeline...")
+        print("=== Starting CrewAI pipeline ===")
 
         # Run anomaly detection on current logs before passing to crew
         csv_path = os.path.join(CURRENT_DIR, "data", "simulation_logs.csv")
@@ -241,8 +242,8 @@ async def _run_simulation_task():
         # Call existing business logic (do not modify)
         import anyio
         await anyio.to_thread.run_sync(run_crew)
-        
-        print("CrewAI pipeline completed")
+
+        print("=== CrewAI pipeline completed ===")
 
         # After crew completes, run auto-response engine
         report_path = os.path.join(CURRENT_DIR, "incident_report.md")
@@ -251,17 +252,19 @@ async def _run_simulation_task():
                 with open(report_path, "r", encoding="utf-8") as f:
                     md = f.read()
                 structured = _parse_report_md(md)
-                await anyio.to_thread.run_sync(lambda: execute_response(structured, dry_run=AUTO_RESPOND_DRY_RUN))
+                await anyio.to_thread.run_sync(execute_response, structured, AUTO_RESPOND_DRY_RUN)
 
                 # --- Save to MongoDB ---
-                print("Attempting to save incident to MongoDB...")
+                print("=== Attempting MongoDB save ===")
                 await _save_incident_and_report(md, structured)
-                
+
                 # Update current session data
                 _current_incident_md = md
                 _current_structured_report = structured
             except Exception as e:
-                print("Error saving to MongoDB:", str(e))
+                import traceback
+                traceback.print_exc()
+                print(f"=== ERROR in simulation: {str(e)} ===")
     finally:
         _status = "idle"
 
@@ -298,7 +301,7 @@ async def _save_incident_and_report(md_content: str, structured: dict):
             "agent_notes": agent_notes_list,
         }
         result = await db_module.incidents_collection.insert_one(incident_doc)
-        print(f"Incident saved with ID: {result.inserted_id}")
+        print(f"=== Incident saved: {result.inserted_id} ===")
 
         report_doc = {
             "incident_id": inc_id,
@@ -319,10 +322,13 @@ async def _save_incident_and_report(md_content: str, structured: dict):
 @app.post("/run-simulation")
 async def run_simulation(background_tasks: BackgroundTasks, current_user: dict = Depends(get_current_user)):
     global _status, _session_active
+    print("=== /run-simulation called ===")
+    print(f"_session_active = {_session_active}")
     if _status == "running":
         raise HTTPException(status_code=409, detail="Simulation already running")
     _session_active = True
     set_log_session_active(True)
+    unlock_csv()
     background_tasks.add_task(_run_simulation_task)
     return {"accepted": True}
 
@@ -492,6 +498,9 @@ async def upload_logs(background_tasks: BackgroundTasks, file: UploadFile = File
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to save uploaded file: {e}")
 
+    # Set csv locked flag to prevent log_watcher from overwriting simulation_logs.csv
+    lock_csv()
+
     # Trigger the pipeline without blocking
     background_tasks.add_task(_run_simulation_task)
     return {"accepted": True}
@@ -499,53 +508,123 @@ async def upload_logs(background_tasks: BackgroundTasks, file: UploadFile = File
 
 @app.get("/report/raw", response_class=PlainTextResponse)
 def get_report_raw(path: Optional[str] = None, current_user: dict = Depends(get_current_user)):
-    return get_report(path, current_user)
+    print("=== /report/raw called ===")
+    print(f"=== _session_active = {_session_active} ===")
+    report_path = path or os.path.join(CURRENT_DIR, "incident_report.md")
+    if not os.path.isabs(report_path):
+        report_path = os.path.abspath(report_path)
+    print(f"=== incident_report.md exists: {os.path.exists(report_path)} ===")
+    if os.path.exists(report_path):
+        try:
+            with open(report_path, "r", encoding="utf-8") as f:
+                content = f.read()
+            print(f"=== returning {len(content)} chars ===")
+            return PlainTextResponse(content, media_type="text/markdown; charset=utf-8")
+        except Exception as e:
+            print(f"=== error reading report: {e} ===")
+            raise HTTPException(status_code=500, detail=str(e))
+    # Fallback to in-memory content if file doesn't exist
+    if _current_incident_md:
+        print(f"=== returning in-memory report ({len(_current_incident_md)} chars) ===")
+        return PlainTextResponse(_current_incident_md, media_type="text/markdown; charset=utf-8")
+    print("=== no report available ===")
+    return PlainTextResponse("", media_type="text/markdown")
 
 
-def _parse_report_md(md_text: str) -> Dict[str, Any]:
-    """Parse key fields from the incident_report.md without modifying it."""
-    def find(pattern: str, flags=0) -> Optional[str]:
-        m = re.search(pattern, md_text, flags)
-        return m.group(1).strip() if m else None
-
-    risk_score = (
-        find(r"(?i)risk\s*score\s*[:\*\-]+\s*(\d+)")
-        or find(r"(?i)total\s*risk\s*score\s*[:\*]+\s*(\d+)")
-        or find(r"(?i)(\d{1,3})\s*/\s*100")
-    )
-    severity = (
-        find(r"(?i)severity\s*[:\-]\s*(.+)")
-        or find(r"(?i)\*\*(low|medium|high|critical)\s*severity\*\*", re.IGNORECASE)
-    )
-    if severity:
-        severity = severity.strip().upper() if isinstance(severity, str) else severity
-
+def _parse_report_md(content: str) -> dict:
+    import re
+    from datetime import datetime
+    
     structured: Dict[str, Any] = {
-        "incident_id": find(r"(?i)incident\s*id\s*[:\-]\s*(.+)"),
-        "timestamps": {
-            "created": find(r"(?i)created\s*[:\-]\s*(.+)"),
-            "updated": find(r"(?i)updated\s*[:\-]\s*(.+)"),
-        },
-        "attack_type": find(r"(?i)attack\s*type\s*[:\-]\s*(.+)") or find(r"(?i)(brute\s*force|sql\s*injection|port\s*scan|web\s*scanning|reconnaissance[^\n]*)", re.IGNORECASE),
-        "risk_score": risk_score,
-        "severity": severity or find(r"(?i)severity\s*label\s*[:\-]\s*(.+)"),
-        "source_ip": find(r"(?i)(?:source\s*ip|ip\s*address|indicators\s*of\s*compromise|iocs)\s*[:\-]\s*([\d\.\s,]+)", re.MULTILINE) or find(r"(?:\*\*)?(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})(?:\*\*)?\s*[:\-]"),
-        "targeted_service": find(r"(?i)(?:target(?:ed)?\s*service|service|weaponization\s*&\s*delivery)\s*[:\-]\s*(.+)"),
+        "incident_id": None,
+        "attack_type": None,
+        "risk_score": "0",
+        "severity": "MEDIUM",
+        "source_ip": None,
+        "targeted_service": None,
         "evidence": None,
         "recommended_actions": [],
         "agent_notes": [],
         "timeline": [],
+        "timestamps": {}
     }
 
-    evidence_match = re.search(r"(?is)^(?:#+\s*)?evidence.*?\n(.*?)(?:\n\s*#+|\Z)", md_text, re.MULTILINE)
+    # Problem 1: risk_score
+    # Try Total Risk Score first
+    risk_match = re.search(r'total.?risk.?score[^\d]*(\d+)', content, re.IGNORECASE)
+    if not risk_match:
+        # Try plain Risk Score
+        risk_match = re.search(r'(?<!base\s)(?<!addition\s)risk.?score[^\d]*(\d+)', content, re.IGNORECASE)
+    if not risk_match:
+        # Last resort — find any score number
+        risk_match = re.search(r'score[^\d]*(\d+)', content, re.IGNORECASE)
+    structured["risk_score"] = risk_match.group(1) if risk_match else "0"
+
+    # Problem 2: attack_type
+    # Try multiple possible field names
+    attack_match = (
+        re.search(r'attack.?type[:\s*]+([^\n\*]+)', content, re.IGNORECASE) or
+        re.search(r'attack.?pattern[:\s*]+([^\n\*]+)', content, re.IGNORECASE) or
+        re.search(r'type of attack[:\s*]+([^\n\*]+)', content, re.IGNORECASE) or
+        re.search(r'(brute force|sql injection|port scan|ddos|web scan)', content, re.IGNORECASE)
+    )
+    attack_type = attack_match.group(1).strip() if attack_match else "Multi-Vector Attack"
+    # Clean up the result — remove markdown asterisks and trim
+    attack_type = re.sub(r'\*+', '', attack_type).strip()
+    # If too long (sentence), truncate to first meaningful phrase
+    if len(attack_type) > 50:
+        attack_type = attack_type[:50].split('.')[0].strip()
+    structured["attack_type"] = attack_type
+
+    # Problem 3: incident_id
+    id_match = re.search(r'INC[-–][\w\-]+', content, re.IGNORECASE)
+    if not id_match:
+        # Generate from date in report
+        date_match = re.search(r'Date[:\s]+(.+)', content, re.IGNORECASE)
+        structured["incident_id"] = f"INC-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
+    else:
+        structured["incident_id"] = id_match.group(0)
+
+    # Problem 4: severity
+    severity_match = (
+        re.search(r'severity[:\s*]+([A-Z]+)', content, re.IGNORECASE) or
+        re.search(r'risk.?level[:\s*]+([A-Z]+)', content, re.IGNORECASE) or
+        re.search(r'(CRITICAL|HIGH|MEDIUM|LOW)\s+SEVERITY', content, re.IGNORECASE)
+    )
+    if severity_match:
+        severity = severity_match.group(1).upper().strip()
+        # Normalize
+        if severity in ['HIGH', 'CRITICAL', 'MEDIUM', 'LOW']:
+            pass
+        elif 'CRITICAL' in content.upper():
+            severity = 'CRITICAL'
+        elif 'HIGH' in content.upper():
+            severity = 'HIGH'
+        else:
+            severity = 'MEDIUM'
+    else:
+        severity = 'MEDIUM'
+    structured["severity"] = severity
+
+    # Problem 5: source_ip
+    ip_match = (
+        re.search(r'source.?ip[:\s*]+([\d\.]+)', content, re.IGNORECASE) or
+        re.search(r'malicious.?ip[:\s*]+([\d\.]+)', content, re.IGNORECASE) or
+        re.search(r'\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b', content)
+    )
+    structured["source_ip"] = ip_match.group(1) if ip_match else None
+
+    # Evidence
+    evidence_match = re.search(r"(?is)^(?:#+\s*)?evidence.*?\n(.*?)(?:\n\s*#+|\Z)", content, re.MULTILINE)
     if evidence_match:
         structured["evidence"] = evidence_match.group(1).strip()
     else:
-        tech_match = re.search(r"(?is)^(?:#+\s*)?technical\s*details.*?\n(.*?)(?:\n\s*#+|\Z)", md_text, re.MULTILINE)
+        tech_match = re.search(r"(?is)^(?:#+\s*)?technical\s*details.*?\n(.*?)(?:\n\s*#+|\Z)", content, re.MULTILINE)
         if tech_match:
             structured["evidence"] = tech_match.group(1).strip()
 
-    actions_match = re.search(r"(?is)^(?:#+\s*)?(recommended\s*actions|remediation).*?\n(.*?)(?:\n\s*#+|\Z)", md_text, re.MULTILINE)
+    # Recommended actions
+    actions_match = re.search(r"(?is)^(?:#+\s*)?(recommended\s*actions|remediation|containment\s*&\s*remediation).*?\n(.*?)(?:\n\s*#+|\Z)", content, re.MULTILINE)
     if actions_match:
         actions_block = actions_match.group(2)
         actions = [
@@ -555,34 +634,59 @@ def _parse_report_md(md_text: str) -> Dict[str, Any]:
         ]
         structured["recommended_actions"] = [a for a in actions if a]
 
-    notes = re.findall(r"^\s*\[(\w+)\]\s*[:\-]?\s*(.+)$", md_text, re.MULTILINE)
+    # Agent notes
+    notes = re.findall(r"^\s*\[(\w+)\]\s*[:\-]?\s*(.+)$", content, re.MULTILINE)
     if notes:
         structured["agent_notes"] = [{"agent": a, "note": t.strip()} for a, t in notes]
 
-    timeline = re.findall(r"^\s*(\d{2}:\d{2}:\d{2})\s*[-–]\s*(.+)$", md_text, re.MULTILINE)
+    # Timeline
+    timeline = re.findall(r"^\s*(\d{2}:\d{2}:\d{2})\s*[-–]\s*(.+)$", content, re.MULTILINE)
     if timeline:
         structured["timeline"] = [{"time": t, "event": e.strip()} for t, e in timeline]
 
     return structured
 
+# Quick test with sample content
+test_content = """
+### Risk Assessment
+- **Base Score:** 50
+- **Total Risk Score:** 80
+- **Risk Level:** HIGH SEVERITY
+- **Malicious IP:** 192.168.1.55
+Attack Pattern: Brute Force
+"""
+test_result = _parse_report_md(test_content)
+print(f"TEST risk_score: {test_result['risk_score']}")  # should print 80
+print(f"TEST severity: {test_result['severity']}")      # should print HIGH
+print(f"TEST attack_type: {test_result['attack_type']}") # should print Brute Force
+print(f"TEST source_ip: {test_result['source_ip']}")    # should print 192.168.1.55
+
 
 @app.get("/report/structured")
 def get_report_structured(path: Optional[str] = None, current_user: dict = Depends(get_current_user)):
     global _session_active, _current_structured_report
-    if not _session_active or not _current_structured_report:
-        return {}
-        
+    
+    print("\n=== /report/structured called ===")
+    print(f"_session_active = {_session_active}")
+    
     report_path = path or os.path.join(CURRENT_DIR, "incident_report.md")
-    if not os.path.isabs(report_path):
-        report_path = os.path.abspath(report_path)
-    if not os.path.exists(report_path):
-        return _current_structured_report or {}
-    try:
-        with open(report_path, "r", encoding="utf-8") as f:
-            md = f.read()
-        return _parse_report_md(md)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    result = {}
+    
+    if os.path.exists(report_path):
+        try:
+            with open(report_path, "r", encoding="utf-8") as f:
+                content = f.read()
+            print(f"=== File exists, length = {len(content)} chars ===")
+            print(f"=== First 100 chars: {content[:100]} ===")
+            result = _parse_report_md(content)
+        except Exception as e:
+            print("Error parsing structured report:", e)
+    else:
+        print("=== incident_report.md does NOT exist ===")
+        result = _current_structured_report or {}
+        
+    print(f"=== Parsed result: {result} ===")
+    return result
 
 @app.post("/reset-session")
 async def reset_session(current_user: dict = Depends(get_current_user)):
@@ -590,6 +694,7 @@ async def reset_session(current_user: dict = Depends(get_current_user)):
     global _session_active, _current_incident_md, _current_structured_report, anomaly_context
     _session_active = False
     set_log_session_active(False)
+    unlock_csv()
     _current_incident_md = None
     _current_structured_report = None
     anomaly_context = None

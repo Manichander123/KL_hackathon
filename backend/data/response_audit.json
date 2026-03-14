@@ -1,0 +1,30 @@
+[
+  {
+    "timestamp": "2026-03-14T22:10:56.210377",
+    "ip": "192.168.1.55",
+    "action": "iptables -A INPUT -s 192.168.1.55 -j DROP",
+    "dry_run": true,
+    "executed": false
+  },
+  {
+    "timestamp": "2026-03-14T22:24:29.811521",
+    "ip": "203.0.113.8",
+    "action": "iptables -A INPUT -s 203.0.113.8 -j DROP",
+    "dry_run": true,
+    "executed": false
+  },
+  {
+    "timestamp": "2026-03-14T22:55:00.788851",
+    "ip": "45.33.22.11",
+    "action": "iptables -A INPUT -s 45.33.22.11 -j DROP",
+    "dry_run": true,
+    "executed": false
+  },
+  {
+    "timestamp": "2026-03-14T23:09:01.369816",
+    "ip": "45.33.22.11",
+    "action": "iptables -A INPUT -s 45.33.22.11 -j DROP",
+    "dry_run": true,
+    "executed": false
+  }
+]

@@ -67,6 +67,7 @@ _on_new_row: Optional[Callable] = None
 
 # Session gate — if False, we ignore new rows (persistence/broadcast)
 _is_session_active: bool = False
+_csv_locked: bool = False
 
 def set_session_active(state: bool) -> None:
     global _is_session_active
@@ -75,6 +76,17 @@ def set_session_active(state: bool) -> None:
     if not state:
         replay_buffer.clear()
 
+def lock_csv():
+    """Call this when user uploads CSV — stops synthetic generator from writing to it"""
+    global _csv_locked
+    _csv_locked = True
+    print("log_watcher: CSV locked — synthetic generator will not write to simulation_logs.csv")
+
+def unlock_csv():
+    """Call this on reset — allows fresh CSV uploads"""
+    global _csv_locked
+    _csv_locked = False
+    print("log_watcher: CSV unlocked")
 
 
 
@@ -207,7 +219,7 @@ _event_counter_lock = threading.Lock()
 
 def _process_row(row: Dict[str, Any]) -> None:
     """Central pipeline: CSV append → GeoIP enrich → deque → broadcast → Redis → threshold callback."""
-    global _event_counter, _is_session_active
+    global _event_counter, _is_session_active, _csv_locked
 
     if not _is_session_active:
         return
@@ -224,7 +236,8 @@ def _process_row(row: Dict[str, Any]) -> None:
         row["id"] = _event_counter
 
     # Append to CSV (standard columns only)
-    _append_csv(row)
+    if not _csv_locked:
+        _append_csv(row)
 
     # Store in replay buffer
     replay_buffer.append(row)

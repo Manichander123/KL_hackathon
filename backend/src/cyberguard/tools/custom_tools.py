@@ -312,7 +312,7 @@ def build_attack_timeline(file_path: str = "data/simulation_logs.csv") -> str:
     except Exception as e:
         return f"Error building timeline: {str(e)}"
 @tool("Execute Containment Playbook")
-def execute_containment_playbook(ip_address: str, compromised_user: str = None, attack_type: str = "Unknown") -> str:
+def execute_containment_playbook(ip_address: str, attack_type: str, compromised_user: str = "unknown") -> str:
     """
     Executes a full containment strategy.
     1. NETWORK: Blocks the IP at the firewall.
@@ -321,8 +321,8 @@ def execute_containment_playbook(ip_address: str, compromised_user: str = None, 
     
     Args:
         ip_address: The attacker's IP.
-        compromised_user: The username targeted (e.g., 'admin'). Optional.
         attack_type: The type of attack (e.g., 'Brute Force').
+        compromised_user: The username targeted (e.g., 'admin'). Optional.
     """
     
     # 1. Generate the "Real" Commands (Simulated)

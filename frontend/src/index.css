@@ -228,3 +228,56 @@
 .threat-monitor-scroll::-webkit-scrollbar-thumb { background: #30363d; border-radius: 3px; }
 .threat-monitor-scroll::-webkit-scrollbar-thumb:hover { background: #484f58; }
 
+/* ── Print / PDF export styles ── */
+@media print {
+  /* Hide navigation, sidebars, buttons */
+  nav,
+  aside,
+  .sidebar,
+  .no-print,
+  button,
+  [data-sidebar],
+  header {
+    display: none !important;
+  }
+
+  body {
+    background: white !important;
+    color: #1a1a2e !important;
+    font-size: 11pt !important;
+  }
+
+  .report-page {
+    padding: 0 !important;
+    max-width: 100% !important;
+  }
+
+  .report-container {
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 1.5rem !important;
+    background: white !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+
+  .report-container h1 { color: #0e7490 !important; border-bottom-color: #0e7490 !important; }
+  .report-container h2 { color: #6d28d9 !important; }
+  .report-container h3 { color: #059669 !important; }
+  .report-container p,
+  .report-container li { color: #1f2937 !important; }
+  .report-container strong { color: #111827 !important; }
+  .report-container code {
+    background: #f3f4f6 !important;
+    color: #1f2937 !important;
+  }
+  .report-container pre {
+    background: #f8fafc !important;
+    border: 1px solid #e5e7eb !important;
+    color: #1f2937 !important;
+  }
+  .report-container blockquote {
+    border-left-color: #0e7490 !important;
+    color: #6b7280 !important;
+  }
+}
