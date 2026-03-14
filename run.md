@@ -89,7 +89,7 @@ curl http://localhost:8000/status
 | **Report** | http://localhost:5173/report |
 | **API Docs (Swagger)** | http://localhost:8000/docs |
 | **SSE Log Stream** | http://localhost:8000/stream |
-
+    
 ---
 
 ## What Starts Automatically
