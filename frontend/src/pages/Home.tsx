@@ -527,33 +527,6 @@ export default function Home() {
                             </div>
                         ))}
                     </div>
-
-                    {/* Terminal Preview */}
-                    <div className="max-w-3xl mx-auto rounded-2xl border border-white/10 bg-[#0d1117] overflow-hidden">
-                        <div className="flex items-center gap-2 px-4 py-3 border-b border-white/5 bg-white/[0.03]">
-                            <div className="w-3 h-3 rounded-full bg-red-500/80" />
-                            <div className="w-3 h-3 rounded-full bg-yellow-500/80" />
-                            <div className="w-3 h-3 rounded-full bg-green-500/80" />
-                            <span className="ml-3 text-xs text-slate-500 font-mono">cyberguard — agent pipeline</span>
-                        </div>
-                        <div className="p-5 font-mono text-xs space-y-1.5">
-                            {[
-                                { color: "text-cyan-400", line: "[SENTRY]   🔍 Scanning simulation_logs.csv — 234 entries" },
-                                { color: "text-cyan-400", line: "[SENTRY]   🚨 Detected: 30 failed logins from 192.168.1.55 (Brute Force)" },
-                                { color: "text-orange-400", line: "[HUNTER]   🌐 Querying AbuseIPDB for 192.168.1.55..." },
-                                { color: "text-orange-400", line: "[HUNTER]   🔴 VERDICT: MALICIOUS — Score 94/100, 1832 reports" },
-                                { color: "text-yellow-400", line: "[DETECTIVE] 📋 SQL injection at T+25min from 45.33.22.11 (UNION SELECT)" },
-                                { color: "text-red-400", line: "[JUDGE]    ⚖️  Risk Score: 90/100 — CRITICAL (Multi-vector attack)" },
-                                { color: "text-green-400", line: "[MEDIC]    🛡️  iptables -A INPUT -s 192.168.1.55 -j DROP  ✓ Executed" },
-                                { color: "text-purple-400", line: "[SCRIBE]   📝 Incident Report saved → incident_report.md" },
-                            ].map((entry, i) => (
-                                <p key={i} className={cn("leading-relaxed", entry.color)}>
-                                    {entry.line}
-                                </p>
-                            ))}
-                            <p className="text-slate-600 mt-2">▋</p>
-                        </div>
-                    </div>
                 </div>
             </section>
 
